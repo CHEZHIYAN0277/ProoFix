@@ -3,9 +3,6 @@
 import pytest
 
 from backend.models.repository_graph import (
-    FileEvolution,
-    RepairMemory,
-    RepairRecord,
     RepositoryIntelligence,
 )
 from backend.services.knowledge_graph import build_knowledge_graph
@@ -22,8 +19,6 @@ from tests.unit.kg_fixture import (
     build_index,
     full_graph,
     full_index,
-    with_history,
-    with_repairs,
     write_repo,
 )
 

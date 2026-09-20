@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, Github, Loader2, AlertCircle } from "lucide-react";
+import { ArrowRight, Check, Github, Info, Loader2, AlertCircle } from "lucide-react";
 import { isLive, parseGithubUrl, validateRepository } from "@/lib/runService";
 import type { RepoMetadata } from "@/mocks";
+
+const SAMPLE_REPOSITORIES = {
+  OrbitBoard: "https://github.com/Kaushika811/orbitboard.git",
+  NovaAuth: "https://github.com/Kaushika811/NovaAuth.git",
+  "Secure-auth": "https://github.com/Kaushika811/Secure-auth.git",
+  TaskForge: "https://github.com/Kaushika811/TaskForge.git",
+  "Demo-vln": "https://github.com/hari3615/Demo-vln.git",
+} as const;
 
 export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }) {
   const [url, setUrl] = useState("");
@@ -11,6 +19,10 @@ export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }
   const [launching, setLaunching] = useState(false);
 
   const parsed = useMemo(() => parseGithubUrl(url), [url]);
+  const sampleRepositories = useMemo(
+    () => Object.entries(SAMPLE_REPOSITORIES).filter(([, repositoryUrl]) => repositoryUrl),
+    [],
+  );
   // Against a live backend a local repository path (e.g. `vulnapi`) is a valid
   // target too, so launching is not gated on a parseable GitHub URL.
   const canSubmit = !!parsed || (isLive && url.trim().length > 0);
@@ -160,6 +172,43 @@ export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }
                 </>
               )}
             </button>
+
+            <div className="mt-5 rounded-xl border border-border bg-surface-muted/30 px-4 py-4 text-left">
+              <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-ink">
+                <Info className="h-3.5 w-3.5 text-ink-soft" strokeWidth={1.75} />
+                Quick Start
+              </div>
+              <div className="mt-3 space-y-1.5 text-[13px] leading-relaxed text-ink-soft">
+                <p>Currently supports Python repositories.</p>
+                <p>Use a public GitHub repository containing Python code.</p>
+                <p>For the fastest demo, choose one of the verified sample repositories below.</p>
+              </div>
+
+              {sampleRepositories.length > 0 && (
+                <>
+                  <div className="mt-4 text-[10px] font-medium uppercase tracking-[0.14em] text-ink-soft">
+                    Sample Repositories
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {sampleRepositories.map(([name, repositoryUrl]) => (
+                      <button
+                        key={name}
+                        type="button"
+                        disabled={launching}
+                        onClick={() => setUrl(repositoryUrl)}
+                        className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-primary/40 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              <p className="mt-4 text-[12px] leading-relaxed text-ink-soft">
+                Recommended: a repository with tests and reproducible bugs.
+              </p>
+            </div>
           </form>
         </div>
       </div>

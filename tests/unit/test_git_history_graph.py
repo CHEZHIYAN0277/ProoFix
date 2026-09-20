@@ -5,7 +5,6 @@ being tested is parsing of git's own output, and a mock would only assert that
 the fixture matches the code.
 """
 
-from datetime import datetime, timedelta
 
 import pytest
 from git import Actor, Repo

@@ -123,7 +123,6 @@ def test_build_fix_nodes_and_dependency_edges():
     edges = build_dependency_edges(nodes, sig, cves)
     nodes = apply_dependencies(nodes, edges)
 
-    auth_node = next(n for n in nodes if n.issue_id == "f-auth")
     assert any(e.reason.startswith("import_graph") for e in edges)
     assert any(e.reason.startswith("cve_reachability") for e in edges) or len(cves) == 1
 

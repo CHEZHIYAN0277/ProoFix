@@ -1,6 +1,5 @@
 import os
 
-import pytest
 
 from vulnapi.config import get_secret, is_secret_configured, load_secret_from_env
 

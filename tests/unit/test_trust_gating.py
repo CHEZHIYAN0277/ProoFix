@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.agents.a10_mci_scorer import A10MCIScorerAgent
 from backend.config import Settings
 from backend.models.pr import AxisScores
 from backend.orchestrator.edges import after_mutation, after_security, should_reinvestigate

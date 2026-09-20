@@ -5,7 +5,6 @@ import pytest
 from backend.services.citation_verifier import verify_all_citations_with_metrics
 from backend.services.citation_verifier import (
     resolve_citation_path,
-    verify_all_citations_with_metrics,
     verify_citation,
 )
 

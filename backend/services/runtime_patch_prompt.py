@@ -168,7 +168,6 @@ def extract_relevant_code(source: str, target_function: str | None, limit: int =
     except SyntaxError:
         return source[:limit]
 
-    lines = source.splitlines(keepends=True)
     import_lines: list[str] = []
     func_lines: list[str] = []
 

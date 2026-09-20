@@ -161,7 +161,6 @@ async def run_scoped_validation(
     pytest_passed = regression_tests_passed
 
     validation_failure = None
-    failure_brief_needed = False
     if not regression_tests_passed:
         validation_failure = parse_validation_failure(
             exit_code=regression_code,

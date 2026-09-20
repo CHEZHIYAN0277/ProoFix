@@ -1,6 +1,5 @@
 """Capability inference: what it groups, what it refuses to guess, and confidence."""
 
-import pytest
 
 from backend.models.repository_graph import RepositoryIntelligence
 from backend.services.capability_layer import (

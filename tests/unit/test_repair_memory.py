@@ -1,6 +1,5 @@
 """Repair memory: hashing, classification, recording, and retrieval ranking."""
 
-from datetime import datetime, timedelta
 
 import pytest
 

@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from backend.services.ui_projection import (
-    AGENT_REGISTRY,
     SEMANTIC_ROLES,
     STAGE_REGISTRY,
     SURFACE_V1,

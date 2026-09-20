@@ -26,7 +26,6 @@ score would carry a precision the evidence does not support.
 
 from __future__ import annotations
 
-import math
 
 from backend.models.knowledge_graph import (
     Evidence,

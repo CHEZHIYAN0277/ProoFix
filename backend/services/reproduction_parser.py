@@ -175,7 +175,7 @@ def _from_failed_test(
         exception_type=exception_type or None,
         exception_message=exception_message or None,
         failing_file=failing_file,
-        failing_line=crash.get("lineno") or test.get("lineno"),
+        failing_line=failing_line,
         traceback=clipped_tb,
         stack_trace=clipped_tb,
         confidence=0.9,

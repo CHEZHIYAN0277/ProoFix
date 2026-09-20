@@ -1,6 +1,4 @@
-from pathlib import Path
 
-import pytest
 
 from backend.config import Settings
 from backend.services.role_classifier import (

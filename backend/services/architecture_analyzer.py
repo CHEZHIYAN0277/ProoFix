@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from backend.models.knowledge_graph import Evidence, Explanation, Hotspot
 from backend.services.knowledge_graph import RepositoryKnowledgeGraph
-from backend.services.repository_graph import is_test_file, node_id
+from backend.services.repository_graph import is_test_file
 
 # -- thresholds ------------------------------------------------------------
 

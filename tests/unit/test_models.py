@@ -1,5 +1,3 @@
-import pytest
-from pydantic import ValidationError
 
 from backend.models.sig import SemanticIntentGraph
 from backend.models.cve import CVEReachabilityReport, CVERecord

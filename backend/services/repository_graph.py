@@ -24,7 +24,6 @@ from backend.models.repository_graph import (
 from backend.services.python_ast_parser import ParsedModule, parse_source
 from backend.services.repo_layout import (
     is_excluded_path,
-    is_production_file,
     resolve_scan_paths,
 )
 

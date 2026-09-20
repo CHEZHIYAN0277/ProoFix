@@ -7,7 +7,6 @@ import pytest
 
 from backend.agents.a7_code_generation import A7CodeGenerationAgent
 from backend.agents.a7_patch_engine import PatchLLMOutput
-from backend.models.patch import PatchPlan
 
 VULNAPI = Path(__file__).parent.parent.parent / "vulnapi"
 AUTH_SOURCE = (VULNAPI / "vulnapi/auth.py").read_text(encoding="utf-8")

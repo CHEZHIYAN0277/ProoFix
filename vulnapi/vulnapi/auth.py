@@ -2,7 +2,6 @@
 
 import base64
 import json
-import time
 
 
 def decode_token(token: str) -> dict | None:

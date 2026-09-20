@@ -14,7 +14,6 @@ from backend.models.learning import (
     StyleProfile,
 )
 from backend.learning.knowledge_index import (
-    MAX_DIRECTIVES,
     build_index,
     explain,
     prompt_context,

@@ -8,7 +8,7 @@ own test file.
 
 import pytest
 
-from backend.models.knowledge_graph import KGEdge, KGNode, KnowledgeGraphMetrics
+from backend.models.knowledge_graph import KGNode, KnowledgeGraphMetrics
 from backend.services.knowledge_graph import (
     ADAPTERS,
     KnowledgeQueryEngine,

@@ -19,10 +19,8 @@ from backend.agents.repository_intelligence import (
 )
 from backend.config import Settings
 from backend.models.repository_graph import (
-    OwnershipGraph,
     RepairMemory,
     RepairRecord,
-    RepositoryIntelligence,
 )
 from backend.services.context_ranker import RankingInputs, rank_files
 from backend.services.repair_memory import repository_id as compute_repository_id

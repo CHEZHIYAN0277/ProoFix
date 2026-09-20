@@ -24,7 +24,6 @@ absence of a template.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
 
 from backend.models.learning import (
     NEGATIVE_OUTCOMES,

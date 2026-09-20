@@ -1,6 +1,5 @@
 """Hard gate: A3.5 targeted reproduction command must be stable 10/10 on base commit."""
 
-import asyncio
 from pathlib import Path
 
 import pytest

@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-from backend.models.validation import ValidationFailure
 from backend.services.validation_failure_parser import parse_validation_failure
 
 SAMPLE_FAILED_TEST = {

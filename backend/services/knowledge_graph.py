@@ -33,7 +33,6 @@ fabricated edge under a risk score, which is exactly what this layer must not do
 
 from __future__ import annotations
 
-import re
 import sys
 import time
 from collections import deque

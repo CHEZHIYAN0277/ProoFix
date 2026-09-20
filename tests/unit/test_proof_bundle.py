@@ -1,14 +1,12 @@
 """Unit tests for Layer 5 proof bundle assembly."""
 
-import json
 
 import pytest
 from pydantic import ValidationError
 
-from backend.models.proof import VerificationBundle, VerificationStep
+from backend.models.proof import VerificationBundle
 from backend.services.proof_bundle import (
     build_verification_bundle,
-    compute_bundle_hash,
     generate_verification_workflow,
 )
 from backend.state.schema import RunStateModel
@@ -93,6 +91,7 @@ def test_bundle_hash_is_deterministic():
 
 def test_literal_false_cannot_be_true():
     bundle = VerificationBundle(issue_id="x", steps=[], bundle_hash="h")
+    assert bundle.llm_involved_in_verification is False
     with pytest.raises(ValidationError):
         VerificationBundle(issue_id="x", steps=[], bundle_hash="h", llm_involved_in_verification=True)
 

@@ -24,7 +24,6 @@ evidence, and is reported as such.
 from __future__ import annotations
 
 import re
-from pathlib import PurePosixPath
 
 from backend.models.knowledge_graph import Capability, Evidence, Explanation
 from backend.services.knowledge_graph import RepositoryKnowledgeGraph

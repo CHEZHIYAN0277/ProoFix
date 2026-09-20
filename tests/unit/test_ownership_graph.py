@@ -10,7 +10,6 @@ from backend.models.repository_graph import (
     GitHistoryGraph,
 )
 from backend.services.ownership_graph import (
-    RECENT_WINDOW_DAYS,
     build_ownership_graph,
     ownership_signal,
 )

@@ -2,10 +2,9 @@ import base64
 import json
 import time
 
-import pytest
 
 from vulnapi.auth import validate_token
-from vulnapi.middleware import admin_middleware, route_request
+from vulnapi.middleware import admin_middleware
 
 
 def _make_token(sub: str = "user1", exp: int | None = None) -> str:

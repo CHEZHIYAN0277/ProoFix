@@ -104,7 +104,7 @@ def _confirmed_state(**overrides) -> RunStateModel:
 def test_normalize_absolute_path():
     sig = _vulnapi_sig()
     repo = VULNAPI
-    raw = f"/tmp/sentinel_x/vulnapi/auth.py"
+    raw = "/tmp/sentinel_x/vulnapi/auth.py"
     assert normalize_repo_path(repo, raw, sig) == "vulnapi/auth.py"
 
 

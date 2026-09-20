@@ -1,15 +1,12 @@
 """Unit tests for A10 PR routing decision logic."""
 
-from backend.agents.a10_mci_scorer import A10MCIScorerAgent
 from backend.agents.a10_routing import (
     CITATION_REVIEW_NOTE,
     route_pr_decision,
     technical_validation_passed,
 )
-from backend.config import Settings
 from backend.models.pr import AxisScores
 from backend.state.schema import RunStateModel
-from unittest.mock import MagicMock
 
 
 def _validated_state(**overrides) -> RunStateModel:
@@ -142,7 +139,6 @@ def test_technical_validation_passed_requires_confirmed_reproduction():
 
 
 def test_a10_agent_uses_diff_only_for_citation_only_exhaustion():
-    agent = A10MCIScorerAgent(MagicMock(), Settings())
     state = _validated_state(
         reinvestigation_exhausted=True,
         force_draft_pr=True,

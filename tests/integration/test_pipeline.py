@@ -26,7 +26,6 @@ async def test_pipeline_end_to_end(redis_client):
     store = RedisStore(redis_client, settings)
     runner = PipelineRunner(store, settings)
 
-    import uuid
     run_id = str(uuid.uuid4())
     await store.init_run(run_id, VULNAPI_PATH)
 
