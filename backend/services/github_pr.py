@@ -147,7 +147,13 @@ class GitHubPRService:
             workflow_abs.write_text(workflow_yaml, encoding="utf-8")
 
             repo.index.add([proof_path, workflow_path])
-            repo.index.commit("Add proof-of-fix verification bundle", amend=True)
+            # GitPython's IndexFile.commit does not accept an ``amend``
+            # keyword.  Calling it that way raised TypeError inside this
+            # broad publishing guard, which silently dropped the branch and
+            # returned ``pr_url=None`` after all validation gates had passed.
+            # Use git's amend operation explicitly so the proof files remain
+            # part of the patch commit that the PR verifies.
+            repo.git.commit("--amend", "--no-edit")
             origin = repo.remote(name="origin")
             origin.push(refspec=f"{branch}:{branch}")
 

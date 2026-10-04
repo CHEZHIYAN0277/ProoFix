@@ -100,6 +100,8 @@ def test_bandit_exclude_arg_covers_venv_and_site_packages():
     assert "*/.venv/*" in arg
     assert "*/site-packages/*" in arg
     assert "*/node_modules/*" in arg
+    assert "mutants/*" in arg
+    assert "*/mutants/*" in arg
 
 
 def test_semgrep_exclude_args_one_flag_per_directory():
@@ -107,3 +109,4 @@ def test_semgrep_exclude_args_one_flag_per_directory():
     assert "--exclude=.venv" in args
     assert "--exclude=node_modules" in args
     assert "--exclude=site-packages" in args
+    assert "--exclude=mutants" in args
