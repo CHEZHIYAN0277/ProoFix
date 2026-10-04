@@ -64,6 +64,38 @@ describe("RunReport decision badge", () => {
   });
 });
 
+describe("RunReport GitHub action", () => {
+  it("opens the published PR URL in a new tab", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(
+      <RunReport
+        done
+        report={{
+          ...EMPTY_RUN_REPORT,
+          decision: "merge",
+          prUrl: "https://github.com/acme/example/pull/1",
+        }}
+      />,
+    );
+
+    screen.getByRole("button", { name: "Open GitHub PR" }).click();
+    expect(open).toHaveBeenCalledWith(
+      "https://github.com/acme/example/pull/1",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
+  });
+
+  it("disables the action when no PR was published", () => {
+    render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "merge" }} />);
+    expect(screen.getByRole("button", { name: "GitHub PR unavailable" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+});
+
 describe("Draft reasons", () => {
   it("lists every reason, not just the one A10 noted", () => {
     // `decisionReason` is A10's `review_note`, which carries the first reason

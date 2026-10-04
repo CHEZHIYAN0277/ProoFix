@@ -3364,6 +3364,7 @@ def build_run_report(state: RunStateModel, events: list[AgentStatusEvent]) -> di
         "branch": repo_branch(state),
         "decision": decision,
         "decisionLabel": label,
+        "prUrl": (state.pr_decision or {}).get("pr_url"),
         "trustScore": _trust_score(state),
         # The gate A10 actually applies, normalised to the 0-1 scale the trust
         # score uses. The previous 0.9 matched no threshold in the codebase, so

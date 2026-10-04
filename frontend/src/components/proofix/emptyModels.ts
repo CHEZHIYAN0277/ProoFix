@@ -50,6 +50,7 @@ export const EMPTY_RUN_REPORT: RunReportModel = {
   branch: "",
   decision: "draft",
   decisionLabel: "Running",
+  prUrl: null,
   // Never 0: an empty run measured nothing, and 0 would assert it scored worst.
   trustScore: null,
   trustThreshold: 0,

@@ -41,6 +41,8 @@ export interface RunReportModel {
   branch: string;
   decision: RunDecision;
   decisionLabel: string;
+  /** The published PR URL, or null when publishing did not complete. */
+  prUrl: string | null;
   /** `null` when no axis was measured — never 0. */
   trustScore: number | null;
   trustThreshold: number;

@@ -124,6 +124,12 @@ export function RunReport({
     }
   };
 
+  const handleOpenGithubPr = () => {
+    const prUrl = report.prUrl?.trim();
+    if (!prUrl) return;
+    window.open(prUrl, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <aside className="hidden w-[380px] shrink-0 self-start sticky top-3 xl:block animate-panel-in-right">
       <div className="flex h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_0_hsl(var(--border)),0_20px_40px_-24px_rgba(0,0,0,0.35)]">
@@ -401,11 +407,16 @@ export function RunReport({
             </div>
             <button
               type="button"
-              disabled={decision === "draft"}
+              disabled={decision === "draft" || !report.prUrl}
+              onClick={handleOpenGithubPr}
               className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-2.5 text-xs font-medium text-surface shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_8px_20px_-10px_rgba(0,0,0,0.5)] transition-all duration-150 hover:-translate-y-[1px] hover:shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_12px_24px_-10px_rgba(0,0,0,0.55)] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none"
             >
               <GitPullRequest className="h-3.5 w-3.5" />
-              {decision === "draft" ? "GitHub PR (Draft — review required)" : "Open GitHub PR"}
+              {decision === "draft"
+                ? "GitHub PR (Draft — review required)"
+                : report.prUrl
+                  ? "Open GitHub PR"
+                  : "GitHub PR unavailable"}
             </button>
           </footer>
         )}
