@@ -58,11 +58,20 @@ export async function transcribeAudio(
   if (!response.ok) {
     let detail = "Speech transcription failed.";
     try {
-      const body = (await response.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
+      const body = await response.json();
+      // FastAPI returns { detail: string } or { detail: [{msg, ...}] }
+      if (typeof body?.detail === "string" && body.detail) {
+        detail = body.detail;
+      } else if (Array.isArray(body?.detail) && body.detail.length > 0) {
+        // FastAPI validation errors: [{ msg: "...", type: "...", loc: [...] }]
+        detail = body.detail.map((e: { msg?: string }) => e.msg ?? "").join("; ") || detail;
+      } else if (typeof body?.message === "string" && body.message) {
+        detail = body.message;
+      }
     } catch {
-      // ignore — use the default message
+      // Response body was not JSON — use the default message
     }
+    console.error(`[speechService] STT error: HTTP ${response.status} — ${detail}`);
     throw new Error(detail);
   }
 

@@ -50,6 +50,20 @@ def pytest_ran(exit_code: int, stdout: str, stderr: str) -> bool:
     return not any(marker in blob for marker in _PYTEST_MISSING_MARKERS)
 
 
+def _pytest_collection_completed(exit_code: int, stdout: str, stderr: str, report: dict | None) -> bool:
+    """Whether pytest completed collection and produced usable evidence."""
+    if not pytest_ran(exit_code, stdout, stderr) or report is None:
+        return False
+    blob = f"{stdout}\n{stderr}".lower()
+    return not any(marker in blob for marker in (
+        "error during collection",
+        "importerror while loading conftest",
+        "importerror while importing test module",
+        "modulenotfounderror",
+        "collection failed",
+    ))
+
+
 @dataclass
 class ScopedValidationOutcome:
     target_test_passed: bool | None
@@ -154,10 +168,15 @@ async def run_scoped_validation(
         timeout=timeout,
     )
     regression_report = load_pytest_report(regression_report_path)
+    collection_completed = _pytest_collection_completed(
+        regression_code, regression_stdout, regression_stderr, regression_report
+    )
     current_failures = set(extract_failed_nodeids(regression_report))
     new_failures = compare_new_failures(current_failures, baseline)
     pre_existing_still_failing = sorted(current_failures & baseline)
-    regression_tests_passed = len(new_failures) == 0
+    # Existing baseline failures may remain, but collection/import failures are
+    # never evidence of a passing regression suite.
+    regression_tests_passed = collection_completed and len(new_failures) == 0
     pytest_passed = regression_tests_passed
 
     validation_failure = None
@@ -221,10 +240,11 @@ async def _run_full_suite_fallback(
         timeout=timeout,
     )
     report = load_pytest_report(report_path)
+    collection_completed = _pytest_collection_completed(code, stdout, stderr, report)
     current_failures = set(extract_failed_nodeids(report))
     baseline = set(baseline_failures)
     new_failures = compare_new_failures(current_failures, baseline) if baseline else sorted(current_failures)
-    pytest_passed = code == 0 if not baseline else len(new_failures) == 0
+    pytest_passed = collection_completed and (code == 0 if not baseline else len(new_failures) == 0)
 
     validation_failure = None
     failure_brief_needed = False

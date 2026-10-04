@@ -57,7 +57,7 @@ class A6FixDAGPlannerAgent(AgentBase):
             execution_order = deterministic_order
         else:
             llm_order, llm_rationale = await self._llm_order(nodes, state)
-            if llm_order:
+            if self._valid_llm_order(llm_order, nodes, dependency_edges):
                 execution_order = llm_order
                 ordering_source = "llm"
                 ordering_rationale = llm_rationale
@@ -85,6 +85,14 @@ class A6FixDAGPlannerAgent(AgentBase):
             {"order": execution_order, "conflict_batches": conflict_batches},
         )
         return state
+
+    @staticmethod
+    def _valid_llm_order(order, nodes, edges) -> bool:
+        expected = {node.issue_id for node in nodes}
+        if not order or len(order) != len(expected) or set(order) != expected:
+            return False
+        positions = {issue_id: index for index, issue_id in enumerate(order)}
+        return all(positions[edge.from_issue] < positions[edge.to_issue] for edge in edges)
 
     async def _scope_files(self, state: RunStateModel, blast: dict) -> list[str]:
         """Files to plan fixes over, ordered by A5.5 relevance when available.

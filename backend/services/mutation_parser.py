@@ -347,7 +347,9 @@ def parse_mutation_output(
         return _unavailable(f"mutmut execution failed: {reason}")
 
     # Per-mutant listing is the most precise source available.
-    if results_exit_code != -1:
+    # `mutmut results` is stateful and may expose a previous invocation. Only
+    # consume it when the current mutation run completed successfully.
+    if run_exit_code == 0 and results_exit_code != -1:
         counts = parse_results_output(results_stdout)
         if counts:
             return counts_to_outcome(counts, parse_mutant_records(results_stdout))

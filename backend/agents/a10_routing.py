@@ -44,11 +44,11 @@ def technical_validation_passed(
         return False
     if mutation.get("patch_retry_required"):
         return False
-    if mutation.get("target_test_passed") is False:
+    if mutation.get("target_test_passed") is not True:
         return False
-    if mutation.get("regression_tests_passed") is False:
+    if mutation.get("regression_tests_passed") is not True:
         return False
-    if mutation.get("pytest_passed") is False:
+    if mutation.get("pytest_passed") is not True:
         return False
     if security.get("rejected"):
         return False

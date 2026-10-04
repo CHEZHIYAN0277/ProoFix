@@ -62,6 +62,7 @@ class A7CodeGenerationAgent(AgentBase):
             retry_brief = self._parse_retry_brief(state.retry_brief)
 
             scope_files = self._resolve_scope_files(blast, state)
+            scope_files = self._order_scope_files(scope_files, fix_dag)
             file_sources = self._load_file_sources(repo, scope_files, state)
             plans = build_patch_plans(
                 scope_files,
@@ -344,6 +345,18 @@ class A7CodeGenerationAgent(AgentBase):
         static = state.static_report or {}
         findings = static.get("prioritized", [])
         return [f["file"] for f in findings[:1]]
+
+    @staticmethod
+    def _order_scope_files(scope_files: list[str], fix_dag: dict) -> list[str]:
+        """Apply A6's issue order to the files A7 will actually patch."""
+        nodes = {n.get("issue_id"): n for n in (fix_dag.get("nodes") or [])}
+        ordered: list[str] = []
+        for issue_id in fix_dag.get("execution_order") or []:
+            for file_path in (nodes.get(issue_id) or {}).get("files") or []:
+                if file_path in scope_files and file_path not in ordered:
+                    ordered.append(file_path)
+        ordered.extend(file_path for file_path in scope_files if file_path not in ordered)
+        return ordered
 
     def _load_file_sources(
         self,

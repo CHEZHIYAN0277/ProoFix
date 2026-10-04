@@ -26,6 +26,12 @@ from pathlib import Path
 PYTHON = sys.executable or "python3"
 
 
+def tool_executable(name: str) -> str:
+    """Resolve a tool beside the interpreter running ProoFix."""
+    sibling = Path(PYTHON).parent / name
+    return str(sibling) if sibling.is_file() else name
+
+
 # Target repository commands must not inherit ProoFix's service configuration.
 # Real example: a target repo using pydantic-settings crashed during pytest
 # collection because Railway's `CORS_ORIGINS` value from ProoFix was parsed by
@@ -72,6 +78,9 @@ async def run_command(
     env: dict | None = None,
 ) -> tuple[int, str, str]:
     process_env = repository_subprocess_env(env)
+    executable = tool_executable(cmd[0]) if cmd else ""
+    if executable != (cmd[0] if cmd else ""):
+        cmd = [executable, *cmd[1:]]
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,

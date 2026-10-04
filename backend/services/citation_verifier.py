@@ -23,6 +23,7 @@ LINE_WINDOW_OFFSETS = (0, 1, 2, 3, 5)
 class CitationFingerprint:
     function_name: str | None = None
     normalized_line: str | None = None
+    claim_line: str | None = None
     claim_tokens: set[str] = field(default_factory=set)
 
 
@@ -162,6 +163,11 @@ def build_fingerprint(claim: str, lines: list[str] | None = None, line: int | No
     return CitationFingerprint(
         function_name=extract_function_name(claim),
         normalized_line=normalized_line,
+        claim_line=(
+            _normalize_line_text(claim)
+            if re.match(r"\s*(def|async\s+def|if|elif|else|for|while|return|class|[A-Za-z_][\w.]*\s*=)", claim)
+            else None
+        ),
         claim_tokens=_claim_tokens(claim),
     )
 
@@ -218,12 +224,13 @@ def _verify_fingerprint_anywhere(
     fingerprint: CitationFingerprint,
     cited_line: int,
 ) -> int | None:
-    if not fingerprint.normalized_line:
+    needle = fingerprint.claim_line or fingerprint.normalized_line
+    if not needle:
         return None
     matches = [
         idx + 1
         for idx, line in enumerate(lines)
-        if _normalize_line_text(line) == fingerprint.normalized_line and (idx + 1) != cited_line
+        if _normalize_line_text(line) == needle and (idx + 1) != cited_line
     ]
     if len(matches) == 1:
         return matches[0]
