@@ -17,7 +17,7 @@
  */
 import viteReact from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
@@ -27,6 +27,8 @@ export default defineConfig({
   },
   plugins: [viteReact()],
   test: {
+    // The standalone landing preview owns its Playwright suite.
+    exclude: [...configDefaults.exclude, "Landing/**"],
     // Node by default — the stream and lifecycle suites are pure logic and pay
     // nothing for a DOM. Component suites opt in per file with a
     // `// @vitest-environment jsdom` docblock.

@@ -4,6 +4,12 @@ AI execution workspace for **ProoFix**, the autonomous repository repair system.
 
 It is deliberately **not** a chatbot, an analytics dashboard, or a DevOps monitoring panel — it reads as an execution journal.
 
+## Landing page
+
+The deployed home page (`/`) uses `src/components/landing/`; the execution workspace is at `/workspace`. The standalone landing preview and its Playwright tests live in `Landing/`, with their own package and tool configuration.
+
+Keep the Vercel Root Directory set to `frontend` and build with `npm run build`. The frontend build includes the home page; no separate landing build is needed. For standalone preview development, run commands from `frontend/Landing/`.
+
 ## Stack
 
 | Concern    | Choice                                                   |

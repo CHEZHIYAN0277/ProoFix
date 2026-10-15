@@ -1,6 +1,6 @@
 # Landing browser tests
 
-From `Landing/`:
+From `frontend/Landing/`:
 
 ```sh
 npm ci
