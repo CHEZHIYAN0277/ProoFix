@@ -1,3 +1,4 @@
+import { HeroSignalGrid } from './HeroSignalGrid'
 import { motion } from 'framer-motion'
 import { useReducedMotionPreference } from '@/components/landing/hooks/useReducedMotionPreference'
 
@@ -10,6 +11,8 @@ export function Hero() {
         <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_-10%,var(--secondary)_0%,var(--background)_55%)]" />
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_80%_120%,color-mix(in_srgb,var(--border)_60%,transparent)_0%,transparent_60%)]" />
       </div>
+
+      <HeroSignalGrid />
 
       {/* Content */}
       <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 lg:px-16">

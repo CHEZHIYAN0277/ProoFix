@@ -1,3 +1,5 @@
+import { CursorClickRing } from '@/components/CursorClickRing'
+import '@/components/precision-cursor.css'
 import { PageEffects } from '@/components/PageEffects'
 import { PageScrollProvider } from '@/hooks/usePageScrollState'
 import { Navigation } from '@/components/Navigation'
@@ -14,8 +16,9 @@ export default function Index() {
     <PageScrollProvider>
       <div
         id="top"
-        className="min-h-screen bg-background text-foreground overflow-x-clip"
+        className="landing-page min-h-screen bg-background text-foreground overflow-x-clip"
       >
+        <CursorClickRing />
         <PageEffects />
         <GrainOverlay />
         <Navigation />

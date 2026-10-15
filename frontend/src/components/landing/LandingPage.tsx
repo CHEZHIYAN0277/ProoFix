@@ -1,3 +1,5 @@
+import { CursorClickRing } from './CursorClickRing'
+import './precision-cursor.css'
 import { PageEffects } from '@/components/landing/PageEffects'
 import { PageScrollProvider } from '@/components/landing/hooks/usePageScrollState'
 import { Navigation } from '@/components/landing/Navigation'
@@ -16,6 +18,7 @@ export default function LandingPage() {
         id="top"
         className="landing-page min-h-screen bg-background text-foreground overflow-x-clip"
       >
+        <CursorClickRing />
         <PageEffects />
         <GrainOverlay />
         <Navigation />
