@@ -125,7 +125,7 @@ function parseRepoName(url: string): string {
 
 export interface WorkspaceProps {
   /**
-   * Run to display, from the `/runs/$runId` path. Absent on `/`, which is the
+   * Run to display, from the `/runs/$runId` path. Absent on `/workspace`, which is the
    * landing route: live mode opens the new-run screen there rather than
    * silently resurrecting whichever run happened to finish last.
    */
@@ -400,7 +400,7 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
 
   const handleNewRun = () => {
     setView("new-run");
-    if (isLive) void navigate({ to: "/" });
+    if (isLive) void navigate({ to: "/workspace" });
   };
 
   const handleAnalyze = (url: string) => {
@@ -761,12 +761,14 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
                       onRetry={runData.retry}
                     />
                   )}
-                  <RunReport
-                    done={done}
-                    agents={agents}
-                    activeIndex={activeIndex}
-                    report={runData.report}
-                  />
+                  {runData.report && (
+                    <RunReport
+                      done={done}
+                      agents={agents}
+                      activeIndex={activeIndex}
+                      report={runData.report}
+                    />
+                  )}
                 </div>
               ))
             )}

@@ -1,20 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Workspace } from "@/components/proofix/Workspace";
+import LandingPage from "@/components/landing/LandingPage";
+import landingCss from "@/components/landing/landing.css?url";
 
-/**
- * Landing route. With no run in the URL this is the entry point for starting
- * one; past runs live at `/runs/$runId` and are opened from the sidebar.
- */
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "ProoFix — AI Execution Workspace" },
-      {
-        name: "description",
-        content:
-          "Watch an autonomous engineer analyze, reason, validate and decide whether a pull request deserves to be merged.",
-      },
+      { title: "ProoFix — Evidence before merge" },
+      { name: "description", content: "Reproduce failures, constrain repairs, and challenge AI-generated changes. Inspect the evidence before deciding to merge." },
+    ],
+    links: [
+      { rel: "stylesheet", href: landingCss },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&display=swap" },
     ],
   }),
-  component: Workspace,
+  component: LandingPage,
 });

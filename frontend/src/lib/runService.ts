@@ -13,7 +13,6 @@ import {
 import { createLiveEventSource } from "@/components/proofix/liveEventStream";
 import {
   MOCK_REPOSITORIES,
-  MOCK_RUN_REPORT,
   MOCK_WORKSPACE_HEADER,
   MOCK_EXECUTIVE_SUMMARY,
   MOCK_REPAIR_ATTEMPTS,
@@ -94,11 +93,12 @@ export async function listRepositories(): Promise<SidebarRepo[]> {
   return MOCK_REPOSITORIES;
 }
 
-export async function getRunReport(runId: string): Promise<RunReportModel> {
+/** Reports are supplied by the backend; mock mode has no report. */
+export async function getRunReport(runId: string): Promise<RunReportModel | null> {
   if (DATA_SOURCE === "api") {
     return apiFetch<RunReportModel>(ENDPOINTS.runReport(runId));
   }
-  return MOCK_RUN_REPORT;
+  return null;
 }
 
 export async function getWorkspaceHeader(runId: string): Promise<WorkspaceHeaderModel> {

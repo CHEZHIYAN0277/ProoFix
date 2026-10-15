@@ -337,56 +337,6 @@ export interface RepoMetadata {
   htmlUrl: string;
 }
 
-export const MOCK_RUN_REPORT: RunReportModel = {
-  runId: "11b8-3a91",
-  shortRunId: "11b8…3a91",
-  repository: "vulnapi",
-  branch: "main",
-  decision: "draft",
-  decisionLabel: "Draft PR",
-  trustScore: 0.83,
-  // Matches the real gate: A10's SCORE_THRESHOLD of 80, normalised to the 0-1
-  // scale the trust score uses. The 0.9 here before corresponded to no
-  // threshold in the pipeline — the same invented figure the backend removed.
-  trustThreshold: 0.8,
-  rootCause: {
-    summary:
-      "Missing expiry comparison branch in validate_token() — the expired_at field is read but never compared against the current time, so expired tokens were treated as valid.",
-    statement: "Missing expiry comparison branch in validate_token()",
-    location: "auth/token.py:142",
-    claim: "expired_at < now",
-    verified: true,
-  },
-  rejection: {
-    attempts: 3,
-    survivors: 7,
-    score: 0.81,
-    correctnessScore: 62,
-    correctnessThreshold: 80,
-    reason:
-      "3 patch attempts were rejected by mutation testing — 7 mutants survived, meaning the tests do not actually constrain the repaired behaviour.",
-  },
-  trust: [
-    { label: "Correctness", value: 78, tone: "warn" },
-    { label: "Security", value: 91, tone: "ok" },
-    { label: "Fidelity", value: 74, tone: "warn" },
-    { label: "Scope Safety", value: 88, tone: "ok" },
-  ],
-  decisionReason:
-    "The repair touches authentication logic, so ProoFix routed to a Draft PR for human review rather than auto-merging.",
-  files: ["auth/token.py", "api/session.py", "tests/test_auth.py"],
-  evidence: [
-    { ok: true, text: "Runtime reproduced" },
-    { ok: true, text: "Root cause confirmed" },
-    { ok: true, text: "Blast radius analyzed" },
-    { ok: false, text: "Mutation validation failed" },
-    { ok: false, text: "Retry exhausted (3/3)" },
-  ],
-  proofBundle: "sha256:7a31…b4e2",
-  agentCount: 10,
-  totalDurationSeconds: 69.5,
-};
-
 export const MOCK_WORKSPACE_HEADER: WorkspaceHeaderModel = {
   repository: "vulnapi",
   branch: "main",

@@ -83,7 +83,7 @@ A TanStack Start frontend (untracked) consumes a REST + WebSocket projection of 
             ┌────────────────┐ │    ┌──────────┐          │
             │ increment_retry├─┘    │ route_pr │          │
             └────────┬───────┘      └──────────┘          │
-                     └───────────────────────────────────┘
+                     └────────────────────────────────────┘
                                ▼ (pass)
                    ┌───────────────────────┐
                    │   validate_security   │  A9 ── fail+budget ──► increment_retry

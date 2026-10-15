@@ -16,7 +16,6 @@ export type {
 
 export { MOCK_REPOSITORIES, RUN_NAME_POOL } from "./repositories";
 export {
-  MOCK_RUN_REPORT,
   MOCK_WORKSPACE_HEADER,
   MOCK_EXECUTIVE_SUMMARY,
   MOCK_REPAIR_ATTEMPTS,

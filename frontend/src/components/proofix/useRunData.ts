@@ -40,7 +40,6 @@ import {
   EMPTY_AGENTS,
   EMPTY_EXECUTIVE_SUMMARY,
   EMPTY_REPAIR_ATTEMPTS,
-  EMPTY_RUN_REPORT,
   EMPTY_WORKSPACE_HEADER,
 } from "./emptyModels";
 import {
@@ -48,7 +47,6 @@ import {
   MOCK_EXECUTIVE_SUMMARY,
   MOCK_REPAIR_ATTEMPTS,
   MOCK_REPOSITORIES,
-  MOCK_RUN_REPORT,
   MOCK_WORKSPACE_HEADER,
   type ContextPackageModel,
   type PatchBundleModel,
@@ -147,7 +145,7 @@ export interface RunData {
   patch: PatchBundleModel | null;
   header: WorkspaceHeaderModel;
   summary: ExecutiveSummaryModel;
-  report: RunReportModel;
+  report: RunReportModel | null;
   attempts: RepairAttemptsModel;
   repositories: SidebarRepo[];
   setRepositories: (next: SidebarRepo[] | ((prev: SidebarRepo[]) => SidebarRepo[])) => void;
@@ -175,7 +173,7 @@ export function useRunData(runId: string, done: boolean): RunData {
   const [summary, setSummary] = useState<ExecutiveSummaryModel>(
     isLive ? EMPTY_EXECUTIVE_SUMMARY : MOCK_EXECUTIVE_SUMMARY,
   );
-  const [report, setReport] = useState<RunReportModel>(isLive ? EMPTY_RUN_REPORT : MOCK_RUN_REPORT);
+  const [report, setReport] = useState<RunReportModel | null>(null);
   const [attempts, setAttempts] = useState<RepairAttemptsModel>(
     isLive ? EMPTY_REPAIR_ATTEMPTS : MOCK_REPAIR_ATTEMPTS,
   );
@@ -233,6 +231,7 @@ export function useRunData(runId: string, done: boolean): RunData {
     firstLoadDone.current = false;
     contextRef.current = null;
     changed.current = makeChangeGate();
+    setReport(null);
     setContext(null);
     setPatch(null);
   }, [runId]);

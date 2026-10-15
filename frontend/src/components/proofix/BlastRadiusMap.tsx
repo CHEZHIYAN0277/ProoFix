@@ -243,17 +243,7 @@ export function BlastRadiusMap({
           dimmed: !inFocus,
         };
       })
-      .filter(
-        (
-          line,
-        ): line is {
-          key: string;
-          edge: BlastEdge;
-          fromPoint: { x: number; y: number };
-          toPoint: { x: number; y: number };
-          dimmed: boolean;
-        } => line !== null,
-      );
+      .filter((line) => line !== null);
   }, [chipByColumn, focusSet, impact, placedByPath]);
 
   if (!hasBackward && !hasForward) return null;
