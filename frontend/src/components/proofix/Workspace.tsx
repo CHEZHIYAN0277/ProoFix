@@ -453,6 +453,10 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
   };
 
   const handleNavigate = (key: "home" | "runs" | "settings") => {
+    if (key === "home") {
+      void navigate({ to: "/" });
+      return;
+    }
     setView(key);
   };
 

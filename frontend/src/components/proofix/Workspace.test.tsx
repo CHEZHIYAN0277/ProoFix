@@ -16,7 +16,7 @@
  *   draft badge: "a PR is waiting for review", about a run that produced no PR.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AgentEntry } from "./data";
 import type { PatchFileProvenance } from "./visualizationTypes";
 
@@ -122,6 +122,22 @@ function backendReturns(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("Workspace home navigation", () => {
+  it.each([false, true])("opens the landing page with collapsed sidebar = %s", async (collapsed) => {
+    backendReturns();
+    render(<Workspace runId="run-home-navigation" />);
+    if (collapsed) {
+      fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+
+    expect(navigate).toHaveBeenCalledWith({ to: "/" });
+    await waitFor(() => expect(listRepositories).toHaveBeenCalled());
+    localStorage.removeItem("proofix-sidebar-collapsed");
+  });
 });
 
 describe("Workspace terminal states", () => {
