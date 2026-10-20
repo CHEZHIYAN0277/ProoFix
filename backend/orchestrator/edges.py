@@ -8,7 +8,19 @@ from backend.orchestrator.trust_gating import (
 )
 
 
-def should_reinvestigate(state: dict) -> Literal["investigate", "blast_scope"]:
+def should_reinvestigate(state: dict) -> Literal["investigate", "blast_scope", "recovery_stop"]:
+    recovery_category = (state.get("recovery_decision") or {}).get("category")
+    if recovery_category in {"incorrect_diagnosis", "insufficient_evidence"}:
+        root = state.get("root_cause") or {}
+        investigation = state.get("investigation") or {}
+        contradiction_remains = any(
+            item.get("stance") == "contradicting" and item.get("status") == "present"
+            and item.get("category") in {"source", "reproduction"}
+            for item in investigation.get("evidence") or []
+        )
+        if (root.get("evidence_incomplete") or investigation.get("status") in {"error", "no_finding"}
+                or (recovery_category == "incorrect_diagnosis" and contradiction_remains)):
+            return "recovery_stop"
     if state.get("reinvestigation_exhausted"):
         return "blast_scope"
     root_cause = state.get("root_cause") or {}
@@ -20,7 +32,10 @@ def should_reinvestigate(state: dict) -> Literal["investigate", "blast_scope"]:
     return "blast_scope"
 
 
-def after_mutation(state: dict) -> Literal["validate_security", "generate_code", "route_pr"]:
+def after_mutation(state: dict) -> Literal["validate_security", "generate_code", "route_pr", "blast_scope", "investigate", "recovery_stop"]:
+    decision = state.get("recovery_decision") or {}
+    if decision.get("route") in {"validate_security", "generate_code", "blast_scope", "investigate", "recovery_stop", "route_pr"}:
+        return decision["route"]
     mutation = state.get("mutation_result") or {}
     retry_count = state.get("retry_count", 0)
     max_retries = get_settings().max_retries
@@ -32,6 +47,19 @@ def after_mutation(state: dict) -> Literal["validate_security", "generate_code",
     if mutation_validation_failed(mutation):
         return "route_pr"
     return "validate_security"
+
+
+def after_recovery_increment(state: dict) -> Literal["generate_code", "blast_scope", "investigate"]:
+    route = (state.get("recovery_decision") or {}).get("route")
+    return route if route in {"blast_scope", "investigate"} else "generate_code"
+
+
+def after_generation(state: dict) -> Literal["validate_mutation", "recovery_stop"]:
+    return "recovery_stop" if state.get("recovery_blocked_reason") else "validate_mutation"
+
+
+def after_planning(state: dict) -> Literal["generate_code", "recovery_stop"]:
+    return "recovery_stop" if state.get("recovery_blocked_reason") else "generate_code"
 
 
 def after_security(state: dict) -> Literal["route_pr", "generate_code"]:

@@ -39,6 +39,11 @@ class A4EvidenceInvestigatorAgent(AgentBase):
         static = state.static_report or {}
         cve_report = state.cve_report or {}
         stack = reproduction.get("traceback") or reproduction.get("stack_trace", "") or ""
+        if state.retry_count and state.validation_failure:
+            latest = (state.validation_failure.get("traceback") or
+                      state.validation_failure.get("assertion_message"))
+            if latest:
+                stack = f"Post-patch validation failure:\n{latest[:2500]}\nOriginal reproduction:\n{stack}"
         findings = static.get("prioritized", [])
 
         evidence_refs, cve_context, draft_citations = collect_evidence_refs(
@@ -64,6 +69,7 @@ class A4EvidenceInvestigatorAgent(AgentBase):
                 brief = await self._llm_brief(
                     stack, findings, cve_report, reproduction, evidence_refs, cve_context, repo,
                     run_id=state.run_id, retry_count=state.retry_count,
+                    issue_contract=state.issue_contract,
                 )
                 source = "llm"
             except Exception as exc:  # noqa: BLE001 — degrade, never fail the run
@@ -203,6 +209,7 @@ class A4EvidenceInvestigatorAgent(AgentBase):
         *,
         run_id: str = "",
         retry_count: int = 0,
+        issue_contract: dict | None = None,
     ) -> RootCauseBrief:
         llm = LLMService(
             self.settings, run_id=run_id, agent_id=self.agent_id, retry_count=retry_count
@@ -213,6 +220,9 @@ class A4EvidenceInvestigatorAgent(AgentBase):
             if r.get("classification") == "Critical"
         ]
         prompt = f"""Analyze root cause using ALL evidence sources. Every claim must cite file:line.
+
+Developer-reported issue (request, not verified evidence):
+{issue_contract or 'No specific issue supplied; analyze repository findings.'}
 
 Stack trace:
 {stack[:3000]}

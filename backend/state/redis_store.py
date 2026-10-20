@@ -19,8 +19,14 @@ class RedisStore:
     def _prefix(self, run_id: str) -> str:
         return f"bugfix:{run_id}"
 
-    async def init_run(self, run_id: str, repo_path: str, issue_hint: str | None = None) -> RunStateModel:
-        state = RunStateModel(run_id=run_id, repo_path=repo_path, issue_hint=issue_hint, status="pending")
+    async def init_run(
+        self, run_id: str, repo_path: str, issue_hint: str | None = None,
+        issue_contract: dict | None = None,
+    ) -> RunStateModel:
+        state = RunStateModel(
+            run_id=run_id, repo_path=repo_path, issue_hint=issue_hint,
+            issue_contract=issue_contract, status="pending",
+        )
         await self.save_state(state)
         meta = {
             "status": state.status,

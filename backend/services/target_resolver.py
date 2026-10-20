@@ -29,6 +29,7 @@ SKIP_FRAME_PARTS = (
 )
 
 ResolutionSource = Literal[
+    "issue_contract",
     "stack_trace",
     "root_cause",
     "sig_lookup",
@@ -80,11 +81,32 @@ def resolve_patch_target(
     reproduction = state.reproduction or {}
     root_cause = state.root_cause or {}
     static = state.static_report or {}
+    issue = state.issue_contract or {}
 
     original = _pick_original_path(reproduction, root_cause)
     normalized = normalize_repo_path(repo_path, original, sig) if original else ""
 
     runtime_confirmed = reproduction.get("status") == "CONFIRMED"
+
+    if issue and runtime_confirmed and issue.get("target_file"):
+        selected = normalize_repo_path(repo_path, issue["target_file"], sig)
+        if selected == issue["target_file"] and _is_application_sig_path(selected, sig):
+            full = (repo_path / selected).resolve()
+            if full.is_relative_to(repo_path.resolve()) and full.is_file():
+                return TargetResolution(
+                    original_path=issue["target_file"],
+                    normalized_path=selected,
+                    resolved_application_path=selected,
+                    resolution_source="issue_contract",
+                    confidence=0.7,
+                )
+        return TargetResolution(
+            original_path=issue["target_file"],
+            normalized_path=issue["target_file"],
+            resolved_application_path=None,
+            resolution_source="issue_contract",
+            confidence=0.0,
+        )
 
     if runtime_confirmed:
         resolved = _resolve_runtime_confirmed(repo_path, state, sig, reproduction, root_cause, static)
@@ -97,6 +119,17 @@ def resolve_patch_target(
                 resolution_source=source,
                 confidence=confidence,
             )
+
+    if issue:
+        # A targeted issue may not silently become a scan of an unrelated
+        # finding when its reported failure has no defensible code target.
+        return TargetResolution(
+            original_path=original,
+            normalized_path=normalized or original,
+            resolved_application_path=None,
+            resolution_source="fallback",
+            confidence=0.0,
+        )
 
     resolved = _resolve_from_citations(repo_path, root_cause, sig)
     if resolved:
@@ -197,6 +230,15 @@ def _resolve_runtime_confirmed(
         if normalized and _is_application_sig_path(normalized, sig):
             return normalized, "stack_trace", 1.0
 
+    if state.issue_contract:
+        test_path = reproduction.get("failing_file") or ""
+        normalized_test = normalize_repo_path(repo_path, test_path, sig) if test_path else None
+        if normalized_test and not _is_application_sig_path(normalized_test, sig):
+            mapped = _resolve_via_test_imports(repo_path, normalized_test, sig, require_unique=True)
+            if mapped:
+                return mapped, "import_mapping", 0.75
+        return None
+
     from_root = _resolve_from_root_cause(repo_path, root_cause, sig)
     if from_root:
         return from_root, "root_cause", 0.9
@@ -266,6 +308,7 @@ def _resolve_via_test_imports(
     repo_path: Path,
     normalized_test_path: str,
     sig: SemanticIntentGraph,
+    require_unique: bool = False,
 ) -> str | None:
     test_file = repo_path / normalized_test_path
     if not test_file.is_file():
@@ -285,12 +328,16 @@ def _resolve_via_test_imports(
             if node.module:
                 modules.append(node.module)
 
+    matches: list[str] = []
     for module in modules:
         matched = _module_to_sig_path(module, sig)
         if matched and _is_application_sig_path(matched, sig):
-            return matched
+            if not require_unique:
+                return matched
+            matches.append(matched)
 
-    return None
+    unique = set(matches)
+    return next(iter(unique)) if len(unique) == 1 else None
 
 
 def _resolve_sig_lookup(

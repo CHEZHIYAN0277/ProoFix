@@ -62,7 +62,7 @@ import {
 import { scrollBehavior } from "@/hooks/useCountUp";
 import { useRunData, type ModelState } from "@/components/proofix/useRunData";
 import { resolveRunLifecycle, type RunLifecycleView } from "@/components/proofix/runLifecycle";
-import { askChat, createRun, eventSourceFor, isLive } from "@/lib/runService";
+import { askChat, createRun, eventSourceFor, isLive, type IssueInput } from "@/lib/runService";
 
 type View = "execution" | "new-run" | "analyzing" | "settings" | "home" | "runs";
 
@@ -403,12 +403,12 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
     if (isLive) void navigate({ to: "/workspace" });
   };
 
-  const handleAnalyze = (url: string) => {
+  const handleAnalyze = (url: string, issue?: IssueInput) => {
     setPendingRepo(parseRepoName(url));
     setView("analyzing");
     // Start the pipeline immediately so the backend works while the
     // analyzing animation plays; the id resolves before the journal opens.
-    pendingRunIdRef.current = createRun(url).catch(() => null);
+    pendingRunIdRef.current = createRun(url, issue).catch(() => null);
   };
 
   const handleAnalyzeComplete = async () => {

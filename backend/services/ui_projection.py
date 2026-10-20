@@ -431,13 +431,16 @@ def run_decision(state: RunStateModel) -> tuple[str, str]:
     """Return (decision, human label) in the UI's vocabulary."""
     if state.status == "failed":
         return "failed", "Failed"
-    # A blocked run is not a failure and not a routing outcome. It never
-    # produced a patch, so there is no PR type to read — reporting "Pending"
-    # here (the old fallthrough) implied work still in progress.
+    # A blocked run is not a failure or a PR routing outcome. It may have
+    # stopped before reproduction or after rejecting a repair proposal.
     if state.status == "blocked":
+        if state.recovery_blocked_reason:
+            return "blocked", "Recovery stopped"
         env_status = (state.environment or {}).get("status")
         label = _ENVIRONMENT_BLOCK_LABELS.get(env_status, "Environment not prepared")
         return "blocked", label
+    if state.issue_contract and not (state.patch_bundle or {}).get("patches") and state.pr_decision:
+        return "draft", "No patch generated"
     decision = (state.pr_decision or {}).get("pr_type")
     if decision == "auto_mergeable":
         return "merge", "Auto Merge"
@@ -3054,6 +3057,8 @@ def _summary_decision_reason(state: RunStateModel, decision: str) -> str:
     if decision == "merge":
         return "All trust gates satisfied."
     if decision == "blocked":
+        if state.recovery_blocked_reason:
+            return state.recovery_blocked_reason
         return "The repository's environment was not prepared, so the pipeline stopped before validation."
     return "No review note was recorded for this decision."
 
@@ -3128,6 +3133,8 @@ def _rejection_reason(state: RunStateModel, mutation: dict) -> str:
 
 def _decision_reason(state: RunStateModel) -> str:
     """Why the run routed where it did, taken from the router's own note."""
+    if state.status == "blocked" and state.recovery_blocked_reason:
+        return state.recovery_blocked_reason
     decision = state.pr_decision or {}
     note = decision.get("review_note") or decision.get("description_why")
     return str(note).strip() if note else ""
@@ -3359,6 +3366,24 @@ def build_run_report(state: RunStateModel, events: list[AgentStatusEvent]) -> di
 
     return {
         "runId": state.run_id,
+        "reportedIssue": state.issue_contract,
+        "generatedTest": state.generated_test,
+        "recoveryAttempts": [
+            {
+                "number": attempt.get("number"),
+                "target": attempt.get("target"),
+                "diagnosis": attempt.get("diagnosis"),
+                "patchHash": attempt.get("patch_hash"),
+                "failingTest": attempt.get("failing_test"),
+                "failure": attempt.get("failure"),
+                "validationStatus": attempt.get("validation_status"),
+                "category": attempt.get("failure_category"),
+                "decision": attempt.get("recovery_decision"),
+                "reason": attempt.get("reason"),
+                "changedFromPrevious": attempt.get("changed_from_previous"),
+            }
+            for attempt in state.recovery_attempts
+        ],
         "shortRunId": short_run_id(state.run_id),
         "repository": repo_display_name(state),
         "branch": repo_branch(state),

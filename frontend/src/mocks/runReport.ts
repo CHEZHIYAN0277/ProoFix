@@ -36,6 +36,40 @@ export type RunDecision = "merge" | "draft" | "failed" | "blocked";
 
 export interface RunReportModel {
   runId: string;
+  recoveryAttempts?: {
+    number: number;
+    target: string | null;
+    diagnosis: string | null;
+    patchHash: string | null;
+    failingTest: string | null;
+    failure: string | null;
+    validationStatus?: "executed" | "not_executed" | null;
+    category: string | null;
+    decision: string;
+    reason: string;
+    changedFromPrevious: {
+      target: boolean;
+      diagnosis: boolean;
+      patch: boolean;
+    } | null;
+  }[];
+  reportedIssue?: {
+    description: string;
+    target_test: string;
+    expected_behavior: string;
+    target_file: string;
+  } | null;
+  generatedTest?: {
+    status: "generated" | "unavailable" | "rejected";
+    reason?: string | null;
+    path?: string;
+    content?: string;
+    sha256?: string;
+    rationale?: string;
+    before_status?: string;
+    after_passed?: boolean | null;
+    validation_detail?: string;
+  } | null;
   shortRunId: string;
   repository: string;
   branch: string;

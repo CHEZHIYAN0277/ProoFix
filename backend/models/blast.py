@@ -21,7 +21,7 @@ EdgeBasis = Literal["resolved_suffix", "name_contains"]
 #: `target_resolver.ResolutionSource` as a plain string so this model has no
 #: import-time dependency on that module.
 ResolutionSource = Literal[
-    "stack_trace", "root_cause", "sig_lookup", "import_mapping", "fallback"
+    "issue_contract", "stack_trace", "root_cause", "sig_lookup", "import_mapping", "fallback"
 ]
 
 

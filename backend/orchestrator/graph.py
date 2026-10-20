@@ -3,11 +3,15 @@ from langgraph.graph import END, StateGraph
 from backend.config import Settings
 from backend.orchestrator.edges import (
     after_environment,
+    after_generation,
     after_mutation,
+    after_planning,
+    after_recovery_increment,
     after_security,
     should_reinvestigate,
 )
 from backend.orchestrator.nodes import GraphNodes
+from backend.services.evidence_recovery import record_security_failure
 from backend.state.redis_store import RedisStore
 from backend.state.schema import RunState
 
@@ -71,6 +75,11 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
     async def plan_fixes(state: RunState) -> RunState:
         model = await _load_model(store, state)
         result = await nodes.plan_fixes(model)
+        if ((result.recovery_decision or {}).get("category") == "wrong_target"
+                and not (result.fix_dag or {}).get("nodes")):
+            result.recovery_blocked_reason = (
+                "Target resolution found no safe issue target in the repair plan"
+            )
         return result.model_dump(exclude_none=False)
 
     async def generate_code(state: RunState) -> RunState:
@@ -80,6 +89,16 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
         model.validation_failure = state.get("validation_failure")
         result = await nodes.generate_code(model)
         return result.model_dump(exclude_none=False)
+
+    async def recovery_stop(state: RunState) -> RunState:
+        model = await _load_model(store, state)
+        model.status = "blocked"
+        model.force_draft_pr = True
+        model.recovery_blocked_reason = model.recovery_blocked_reason or (
+            (model.recovery_decision or {}).get("reason") or "Recovery stopped"
+        )
+        await store.save_state(model)
+        return model.model_dump(exclude_none=False)
 
     async def increment_retry(state: RunState) -> RunState:
         model = await _load_model(store, state)
@@ -91,11 +110,14 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
     async def validate_mutation(state: RunState) -> RunState:
         model = await _load_model(store, state)
         result = await nodes.validate_mutation(model)
+        await store.save_state(result)
         return result.model_dump(exclude_none=False)
 
     async def validate_security(state: RunState) -> RunState:
         model = await _load_model(store, state)
         result = await nodes.validate_security(model)
+        record_security_failure(result, settings.max_retries)
+        await store.save_state(result)
         return result.model_dump(exclude_none=False)
 
     async def route_pr(state: RunState) -> RunState:
@@ -119,6 +141,7 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
     graph.add_node("engineer_context", engineer_context)
     graph.add_node("plan_fixes", plan_fixes)
     graph.add_node("generate_code", generate_code)
+    graph.add_node("recovery_stop", recovery_stop)
     graph.add_node("increment_retry", increment_retry)
     graph.add_node("validate_mutation", validate_mutation)
     graph.add_node("validate_security", validate_security)
@@ -142,15 +165,20 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
     graph.add_conditional_edges("investigate", should_reinvestigate, {
         "investigate": "investigate",
         "blast_scope": "blast_scope",
+        "recovery_stop": "recovery_stop",
     })
     graph.add_edge("blast_scope", "engineer_context")
     graph.add_edge("engineer_context", "plan_fixes")
-    graph.add_edge("plan_fixes", "generate_code")
-    graph.add_edge("generate_code", "validate_mutation")
+    graph.add_conditional_edges("plan_fixes", after_planning, {
+        "generate_code": "generate_code", "recovery_stop": "recovery_stop",
+    })
+    graph.add_conditional_edges("generate_code", after_generation, {
+        "validate_mutation": "validate_mutation", "recovery_stop": "recovery_stop",
+    })
 
     def mutation_router(state: RunState) -> str:
         result = after_mutation(state)
-        if result == "generate_code":
+        if result in {"generate_code", "blast_scope", "investigate"}:
             return "increment_retry"
         return result
 
@@ -158,8 +186,13 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
         "validate_security": "validate_security",
         "increment_retry": "increment_retry",
         "route_pr": "route_pr",
+        "recovery_stop": "recovery_stop",
     })
-    graph.add_edge("increment_retry", "generate_code")
+    graph.add_conditional_edges("increment_retry", after_recovery_increment, {
+        "generate_code": "generate_code",
+        "blast_scope": "blast_scope",
+        "investigate": "investigate",
+    })
 
     def security_router(state: RunState) -> str:
         result = after_security(state)
@@ -172,6 +205,7 @@ def build_graph(store: RedisStore, settings: Settings) -> StateGraph:
         "increment_retry": "increment_retry",
     })
     graph.add_edge("route_pr", END)
+    graph.add_edge("recovery_stop", END)
 
     return graph
 

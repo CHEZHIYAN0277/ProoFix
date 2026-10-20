@@ -24,6 +24,7 @@ class ReproductionResult(BaseModel):
     status: ReproductionStatus = ReproductionStatus.UNCONFIRMED
     reproduced: bool = False
     failing_test: str | None = None
+    requested_test: str | None = None
     exception_type: str | None = None
     exception_message: str | None = None
     failing_file: str | None = None
@@ -38,8 +39,8 @@ class ReproductionResult(BaseModel):
     reexecution_is_targeted: bool = False
     reexecution_timeout_seconds: int = 120
     pre_existing_failures: list[str] = Field(default_factory=list)
-    # The command A3.5 actually ran to produce this result (always the
-    # full-suite gate today) — distinct from `reexecution_command`, which is a
+    # The command A3.5 actually ran to produce this result — distinct from
+    # `reexecution_command`, which is a
     # *targeted* command built for a later stage (A8 validation, proof
     # bundles) and was never executed to produce this evidence.
     command: str = ""

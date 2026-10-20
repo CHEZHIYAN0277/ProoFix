@@ -33,10 +33,12 @@ def parse_pytest_report(
     stderr: str,
     report_path: Path,
     repo_root: Path | None = None,
+    requested_test: str | None = None,
 ) -> ReproductionResult:
     """Classify reproduction outcome and extract runtime evidence from pytest output."""
     report_path_str = str(report_path)
-    result = _classify(report, exit_code, stdout, stderr, report_path_str, repo_root)
+    result = _classify(report, exit_code, stdout, stderr, report_path_str, repo_root, requested_test)
+    result.requested_test = requested_test
 
     # Execution metadata every branch shares — attached once here rather than
     # repeated at each return, so no branch can forget to carry it.
@@ -61,6 +63,7 @@ def _classify(
     stderr: str,
     report_path_str: str,
     repo_root: Path | None,
+    requested_test: str | None,
 ) -> ReproductionResult:
     if exit_code == -1:
         detail = stderr.strip() or stdout.strip() or "pytest subprocess failed"
@@ -75,7 +78,9 @@ def _classify(
         detail = "pytest JSON report missing or unreadable"
         if stderr.strip():
             detail = stderr.strip()[:500]
-        fallback = _extract_from_text(stdout + stderr, repo_root)
+        # A text traceback cannot prove which collected test corresponds to a
+        # developer-selected issue. Never substitute an unrelated failure.
+        fallback = None if requested_test else _extract_from_text(stdout + stderr, repo_root)
         if fallback:
             fallback.report_path = report_path_str
             fallback.infra_detail = detail
@@ -110,7 +115,26 @@ def _classify(
             infra_detail=detail[:500],
         )
 
-    failed = [t for t in report.get("tests", []) if t.get("outcome") == "failed"]
+    tests = report.get("tests") or []
+    if requested_test:
+        selected = next((t for t in tests if t.get("nodeid") == requested_test), None)
+        if selected is None:
+            return ReproductionResult(
+                status=ReproductionStatus.UNCONFIRMED,
+                confidence=0.0,
+                report_path=report_path_str,
+                infra_detail=f"Requested test was not collected: {requested_test}",
+            )
+        if selected.get("outcome") != "failed":
+            return ReproductionResult(
+                status=ReproductionStatus.UNCONFIRMED,
+                confidence=0.0,
+                report_path=report_path_str,
+                infra_detail=f"Requested test did not fail: {requested_test}",
+            )
+        return _from_failed_test(selected, report_path_str, repo_root)
+
+    failed = [t for t in tests if t.get("outcome") == "failed"]
     if failed:
         return _from_failed_test(failed[0], report_path_str, repo_root)
 

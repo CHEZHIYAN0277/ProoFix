@@ -8,6 +8,7 @@ from backend.services.mutation_parser import (
     parse_mutmut_show_diff,
 )
 from backend.services.retry_brief_builder import build_retry_brief
+from backend.services.evidence_recovery import record_attempt
 from backend.services.scoped_validation import run_scoped_validation
 from backend.services.subprocess_runner import PYTHON, run_command
 from backend.state.schema import RunStateModel
@@ -52,6 +53,7 @@ class A8MutationValidatorAgent(AgentBase):
             target_test=target_test,
             baseline_failures=baseline_failures,
             timeout=120,
+            **({"generated_test": state.generated_test} if state.generated_test else {}),
         )
 
         failure_brief = None
@@ -70,6 +72,11 @@ class A8MutationValidatorAgent(AgentBase):
         # 0 / 80" seen on runs that generated zero patches — a failing grade for
         # work that was never attempted.
         has_patch = bool(patch_bundle.get("patches"))
+        if state.generated_test:
+            state.generated_test["after_passed"] = scoped.target_test_passed if has_patch else None
+            state.generated_test["validation_detail"] = (
+                scoped.validation_failure.assertion_message if scoped.validation_failure else None
+            )
         # `pytest_passed` is False both when the suite ran and failed and when
         # pytest never ran at all — a cloned repository whose dependencies were
         # never installed cannot execute a single test. Scoring the second case
@@ -181,6 +188,20 @@ class A8MutationValidatorAgent(AgentBase):
             state.retry_brief = None
         if validation_failure:
             state.validation_failure = validation_failure.model_dump(mode="json")
+        else:
+            state.validation_failure = None
+        record_attempt(state, self.settings.max_retries)
+        recovery = state.recovery_decision or {}
+        if recovery.get("category") == "environment_failure":
+            correctness_score = None
+            result_dict["correctness_score"] = None
+            state.mutation_result = result_dict
+        if (recovery.get("route") == "generate_code" and validation_failure
+                and not state.retry_brief):
+            state.retry_brief = build_retry_brief(
+                validation_failure, state.retry_count + 1,
+                patch_bundle=patch_bundle, reproduction=reproduction,
+            ).model_dump(mode="json")
 
         payload = {
             "correctness_score": correctness_score,

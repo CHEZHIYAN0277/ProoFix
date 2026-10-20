@@ -121,7 +121,8 @@ class PipelineRunner:
                 type="run.blocked",
                 run_id=result.run_id,
                 decision_label=label,
-                reason=str(env.get("reason") or "The repository's tests could not be executed."),
+                reason=str(result.recovery_blocked_reason or env.get("reason") or
+                           "The repository's tests could not be executed."),
                 sequence=result.ws_sequence + 1,
             )
         except Exception as exc:  # noqa: BLE001 — reported, never propagated

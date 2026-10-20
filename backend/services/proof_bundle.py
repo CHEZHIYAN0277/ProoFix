@@ -220,8 +220,8 @@ jobs:
           set +e
           timeout {before.timeout_seconds} bash -lc "{_yaml_shell(before.command)}"
           code=$?
-          if [ "$code" -eq 0 ]; then
-            echo "Unexpected pass at base commit {before.base_commit[:12]} — bug may not be real or repro is broken"
+          if [ "$code" -ne 1 ]; then
+            echo "Expected a test failure at base commit {before.base_commit[:12]}, received exit code $code"
             exit 1
           fi
 

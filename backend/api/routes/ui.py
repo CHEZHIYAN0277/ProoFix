@@ -22,6 +22,7 @@ from backend.agents.repository_intelligence import (
 )
 from backend.api.deps import get_runner, get_settings_dep, get_store
 from backend.config import Settings
+from backend.models.issue import IssueFields
 from backend.orchestrator.runner import PipelineRunner
 from backend.services.capability_layer import infer_capabilities
 from backend.services.graph_cache import get_knowledge_graph
@@ -56,10 +57,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["ui"])
 
 
-class CreateRunBody(BaseModel):
+class CreateRunBody(IssueFields):
     repo_path: str | None = Field(None, description="Local path to the target repo")
     url: str | None = Field(None, description="Repository URL, used when repo_path is absent")
-    issue_hint: str | None = None
 
 
 class ValidateRepoBody(BaseModel):
@@ -175,7 +175,7 @@ async def create_run(
         raise HTTPException(status_code=400, detail="repo_path or url is required")
 
     run_id = str(uuid.uuid4())
-    state = await store.init_run(run_id, target, body.issue_hint)
+    state = await store.init_run(run_id, target, body.issue_hint, body.issue_contract())
     background_tasks.add_task(runner.execute, run_id)
     return {
         "run_id": run_id,

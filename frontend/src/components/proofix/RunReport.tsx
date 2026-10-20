@@ -7,6 +7,15 @@ import { ProgressRing } from "./ProgressRing";
 import { AnimatedNumber } from "./AnimatedNumber";
 import { type RunReportModel } from "@/mocks";
 
+const recoveryAction: Record<string, string> = {
+  generate_code: "Revise patch",
+  blast_scope: "Resolve target and replan",
+  investigate: "Reinvestigate evidence",
+  recovery_stop: "Stop for review",
+  validate_security: "Continue validation",
+  route_pr: "Route for review",
+};
+
 /**
  * Formats and sanitizes a download filename for a run report.
  * Format: `<repository-name>-run-report-<run-id>.json`
@@ -152,7 +161,11 @@ export function RunReport({
             <span className="font-mono text-[15px] font-medium text-ink-soft">{report.branch}</span>
           </h3>
           <p className="mt-1 text-[13px] text-ink-soft">
-            {done ? "Execution complete · awaiting review" : "Execution in progress…"}
+            {done
+              ? decision === "blocked"
+                ? "Execution stopped · review needed"
+                : "Execution complete · awaiting review"
+              : "Execution in progress…"}
           </p>
         </header>
 
@@ -160,6 +173,65 @@ export function RunReport({
           <LiveObserving agent={current} />
         ) : (
           <div className="flex-1 overflow-y-auto px-6 py-6 divide-y divide-border/60">
+            {report.reportedIssue && (
+              <Section title="Reported Issue">
+                <p className="text-sm leading-relaxed text-ink">
+                  {report.reportedIssue.description}
+                </p>
+                {report.reportedIssue.expected_behavior && (
+                  <p className="mt-2 text-xs leading-relaxed text-ink-soft">
+                    Expected: {report.reportedIssue.expected_behavior}
+                  </p>
+                )}
+                <p className="mt-2 break-all font-mono text-[11px] text-ink-soft">
+                  Acceptance test: {report.reportedIssue.target_test || "Not established"}
+                </p>
+                {report.reportedIssue.target_file && (
+                  <p className="mt-1 break-all font-mono text-[11px] text-ink-soft">
+                    Suspected file: {report.reportedIssue.target_file}
+                  </p>
+                )}
+              </Section>
+            )}
+            {report.generatedTest && (
+              <Section title="Generated Regression Test">
+                <p className="text-xs leading-relaxed text-ink-soft">
+                  AI-generated acceptance test. Review whether its assertion matches the reported
+                  issue.
+                </p>
+                <p className="mt-2 text-sm text-ink">
+                  Before repair:{" "}
+                  {report.generatedTest.before_status === "CONFIRMED"
+                    ? "Assertion failed"
+                    : "Unverified"}
+                  {" · "}After repair:{" "}
+                  {report.generatedTest.after_passed === true
+                    ? "Passed"
+                    : report.generatedTest.after_passed === false
+                      ? "Failed"
+                      : "Unverified"}
+                </p>
+                {(report.generatedTest.reason || report.generatedTest.validation_detail) && (
+                  <p className="mt-2 text-xs text-ink-soft">
+                    {report.generatedTest.reason || report.generatedTest.validation_detail}
+                  </p>
+                )}
+                {report.generatedTest.content && (
+                  <details className="mt-3 text-xs text-ink-soft">
+                    <summary className="cursor-pointer">
+                      Inspect test: {report.generatedTest.path}
+                    </summary>
+                    <p className="mt-2">{report.generatedTest.rationale}</p>
+                    <p className="mt-2 break-all font-mono">
+                      SHA-256: {report.generatedTest.sha256}
+                    </p>
+                    <pre className="mt-2 overflow-x-auto rounded-lg bg-surface-muted p-3 text-ink">
+                      {report.generatedTest.content}
+                    </pre>
+                  </details>
+                )}
+              </Section>
+            )}
             {/* Final decision */}
             <Section title="Final Decision">
               <div className="rounded-xl border border-border bg-surface-muted/40 px-4 py-4">
@@ -299,6 +371,53 @@ export function RunReport({
                 <DraftReasons reasons={report.draftReasons} />
               </div>
             </Section>
+
+            {report.recoveryAttempts && report.recoveryAttempts.length > 0 && (
+              <Section title="Recovery Attempts">
+                <ol className="space-y-3">
+                  {report.recoveryAttempts.map((attempt) => (
+                    <li
+                      key={attempt.number}
+                      className="rounded-xl border border-border/60 bg-surface-muted/30 p-3 text-xs leading-relaxed"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">Attempt {attempt.number}</span>
+                        <span className="text-ink-soft">
+                          {attempt.validationStatus === "not_executed"
+                            ? "not executed"
+                            : attempt.category?.replaceAll("_", " ") ?? "validation passed"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-ink-soft">{attempt.reason}</p>
+                      <p className="mt-1 text-ink-soft">
+                        Decision: {recoveryAction[attempt.decision] ?? attempt.decision}
+                      </p>
+                      {attempt.target && (
+                        <p className="mt-1 break-all font-mono text-ink-soft">Target: {attempt.target}</p>
+                      )}
+                      {attempt.diagnosis && (
+                        <p className="mt-1 text-ink-soft">Diagnosis: {attempt.diagnosis}</p>
+                      )}
+                      {attempt.failure && (
+                        <p className="mt-1 break-words text-ink">{attempt.failure}</p>
+                      )}
+                      {attempt.patchHash && (
+                        <p className="mt-1 font-mono text-ink-soft">Patch SHA-256: {attempt.patchHash.slice(0, 12)}…</p>
+                      )}
+                      {attempt.changedFromPrevious && (
+                        <p className="mt-1 text-ink-soft">
+                          Changed: {[
+                            attempt.changedFromPrevious.target && "target",
+                            attempt.changedFromPrevious.diagnosis && "diagnosis",
+                            attempt.changedFromPrevious.patch && "patch",
+                          ].filter(Boolean).join(", ") || "nothing"}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </Section>
+            )}
 
             {/* Evidence summary */}
             <Section title="Evidence Summary">

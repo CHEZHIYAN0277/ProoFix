@@ -408,6 +408,32 @@ def test_run_report_survives_an_empty_run():
     assert summary["repository"] == "vulnapi"
 
 
+def test_run_report_exposes_recovery_evidence_and_block_reason():
+    state = RunStateModel(
+        run_id=RUN_ID, repo_path="vulnapi", status="blocked",
+        recovery_blocked_reason="Generated patch exactly repeats a failed attempt",
+        recovery_attempts=[{
+            "number": 1, "target": "auth.py", "diagnosis": "expiry guard missing",
+            "patch_hash": "a" * 64, "failing_test": "tests/test_auth.py::test_expired",
+            "failure": "assert True is False", "failure_category": "implementation_failure",
+            "validation_status": "executed",
+            "recovery_decision": "generate_code", "reason": "Target behavior still fails",
+            "changed_from_previous": None,
+        }],
+    )
+    report = build_run_report(state, [])
+    assert report["decisionLabel"] == "Recovery stopped"
+    assert report["decisionReason"] == state.recovery_blocked_reason
+    assert report["recoveryAttempts"][0] == {
+        "number": 1, "target": "auth.py", "diagnosis": "expiry guard missing",
+        "patchHash": "a" * 64, "failingTest": "tests/test_auth.py::test_expired",
+        "failure": "assert True is False", "category": "implementation_failure",
+        "validationStatus": "executed",
+        "decision": "generate_code", "reason": "Target behavior still fails",
+        "changedFromPrevious": None,
+    }
+
+
 def test_group_runs_by_repository_buckets_by_repo():
     states = [
         _completed_state(),

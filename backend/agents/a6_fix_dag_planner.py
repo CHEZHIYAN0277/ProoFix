@@ -1,9 +1,11 @@
+import hashlib
+
 from pydantic import BaseModel, Field
 
 from backend.agents.a5_5_context_engineering import load_context_package
 from backend.agents.base import AgentBase
 from backend.models.cve import CVEReachabilityReport
-from backend.models.fix_dag import FixDAGPlan, OrderingSource
+from backend.models.fix_dag import FixDAGPlan, FixNode, OrderingSource
 from backend.models.sig import SemanticIntentGraph
 from backend.services.fix_dag_builder import (
     apply_dependencies,
@@ -12,6 +14,7 @@ from backend.services.fix_dag_builder import (
     detect_conflict_batches,
     topological_execution_order,
 )
+from backend.services.issue_targeting import resolved_issue_target
 from backend.services.llm import LLMService
 from backend.state.schema import RunStateModel
 
@@ -41,8 +44,20 @@ class A6FixDAGPlannerAgent(AgentBase):
         cve_report = CVEReachabilityReport.model_validate(cve_data) if cve_data else CVEReachabilityReport()
         sig = SemanticIntentGraph.model_validate(sig_data) if sig_data else None
 
-        nodes = build_fix_nodes(findings, cve_report.findings, scope_files)
-        dependency_edges = build_dependency_edges(nodes, sig, cve_report.findings)
+        issue = state.issue_contract or {}
+        if issue:
+            target = resolved_issue_target(state)
+            if target and target in scope_files:
+                digest = hashlib.sha256(
+                    f"{issue['description']}\n{issue['target_test']}".encode("utf-8")
+                ).hexdigest()[:12]
+                nodes = [FixNode(issue_id=f"reported-{digest}", files=[target])]
+            else:
+                nodes = []
+            dependency_edges = []
+        else:
+            nodes = build_fix_nodes(findings, cve_report.findings, scope_files)
+            dependency_edges = build_dependency_edges(nodes, sig, cve_report.findings)
         nodes = apply_dependencies(nodes, dependency_edges)
 
         ordering_source: OrderingSource = "deterministic"
@@ -53,7 +68,7 @@ class A6FixDAGPlannerAgent(AgentBase):
         # even on a run where the LLM path was the one that ran.
         deterministic_order = topological_execution_order(nodes, dependency_edges)
 
-        if self.settings.stub_mode or not self.settings.llm_configured():
+        if not nodes or self.settings.stub_mode or not self.settings.llm_configured():
             execution_order = deterministic_order
         else:
             llm_order, llm_rationale = await self._llm_order(nodes, state)

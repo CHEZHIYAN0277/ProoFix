@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from backend.models.validation import ValidationFailure
+from backend.services.issue_test_generation import generated_test_integrity_error, run_with_fresh_bytecode
 from backend.services.reproduction_commands import FULL_SUITE_COMMAND, build_targeted_reproduction_command
 from backend.services.reproduction_parser import extract_failed_nodeids, load_pytest_report
 from backend.services.subprocess_runner import PYTHON, run_command
@@ -92,8 +93,12 @@ async def run_scoped_validation(
     target_test: str | None,
     baseline_failures: list[str],
     timeout: int = 120,
+    generated_test: dict | None = None,
 ) -> ScopedValidationOutcome:
     baseline = set(baseline_failures)
+    integrity_error = generated_test_integrity_error(repo, generated_test)
+    if integrity_error:
+        return _unverified_generated_test(integrity_error, target_test, baseline_failures)
 
     if not target_test:
         return await _run_full_suite_fallback(repo, run_id, baseline_failures, timeout)
@@ -113,8 +118,21 @@ async def run_scoped_validation(
         "--json-report",
         f"--json-report-file={target_report_path}",
     ]
-    target_code, target_stdout, target_stderr = await run_command(target_args, cwd=repo, timeout=timeout)
+    runner = run_with_fresh_bytecode if generated_test else run_command
+    target_code, target_stdout, target_stderr = await runner(target_args, cwd=repo, timeout=timeout)
     target_test_passed = target_code == 0
+    if generated_test:
+        integrity_error = generated_test_integrity_error(repo, generated_test)
+        if integrity_error:
+            return _unverified_generated_test(integrity_error, target_test, baseline_failures)
+        report = load_pytest_report(target_report_path) or {}
+        selected = next((t for t in report.get("tests", []) if t.get("nodeid") == target_test), {})
+        if target_code == 0 and (selected.get("outcome") != "passed" or
+                                (selected.get("call") or {}).get("outcome") != "passed"):
+            return _unverified_generated_test(
+                "Generated test did not execute and pass; skipped or missing tests are unverified",
+                target_test, baseline_failures,
+            )
 
     if not target_test_passed:
         validation_failure = parse_validation_failure(
@@ -162,12 +180,15 @@ async def run_scoped_validation(
         "--json-report",
         f"--json-report-file={regression_report_path}",
     ]
-    regression_code, regression_stdout, regression_stderr = await run_command(
+    regression_code, regression_stdout, regression_stderr = await runner(
         regression_args,
         cwd=repo,
         timeout=timeout,
     )
     regression_report = load_pytest_report(regression_report_path)
+    integrity_error = generated_test_integrity_error(repo, generated_test)
+    if integrity_error:
+        return _unverified_generated_test(integrity_error, target_test, baseline_failures)
     collection_completed = _pytest_collection_completed(
         regression_code, regression_stdout, regression_stderr, regression_report
     )
@@ -213,6 +234,15 @@ async def run_scoped_validation(
         target_stderr=target_stderr,
         regression_stdout=regression_stdout,
         regression_stderr=regression_stderr,
+    )
+
+
+def _unverified_generated_test(reason: str, target_test: str | None, baseline: list[str]) -> ScopedValidationOutcome:
+    return ScopedValidationOutcome(
+        target_test_passed=None, regression_tests_passed=None, pytest_passed=False,
+        patch_retry_required=False, new_failures=[], pre_existing_failures=baseline,
+        validation_failure=ValidationFailure(failing_test=target_test, assertion_message=reason),
+        failure_brief_needed=False, pytest_reexecution_command="", pytest_available=False,
     )
 
 

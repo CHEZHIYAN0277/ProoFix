@@ -52,11 +52,27 @@ export const isLive = DATA_SOURCE === "api";
  * Start a pipeline run. Accepts a GitHub URL or a local repository path —
  * the backend resolves either.
  */
-export async function createRun(target: string): Promise<string> {
+export type IssueInput = {
+  description: string;
+  targetTest?: string;
+  expectedBehavior?: string;
+  targetFile?: string;
+};
+
+export async function createRun(target: string, issue?: IssueInput): Promise<string> {
   if (DATA_SOURCE === "api") {
     const { run_id } = await apiFetch<{ run_id: string }>(ENDPOINTS.runs(), {
       method: "POST",
-      json: { url: target, repo_path: target },
+      json: {
+        url: target,
+        repo_path: target,
+        ...(issue && {
+          issue_hint: issue.description,
+          target_test: issue.targetTest || null,
+          expected_behavior: issue.expectedBehavior || null,
+          target_file: issue.targetFile || null,
+        }),
+      },
     });
     return run_id;
   }

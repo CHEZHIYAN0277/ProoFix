@@ -207,8 +207,40 @@ Create a run with a local path or repository URL:
 ```bash
 curl -X POST http://127.0.0.1:8000/runs \
   -H 'Content-Type: application/json' \
-  -d '{"repo_path":"/absolute/path/to/target-repository","issue_hint":"describe the bug to investigate"}'
+  -d '{"repo_path":"/absolute/path/to/target-repository","issue_hint":"Uploading a shell script is accepted as an image","target_test":"tests/test_upload.py::test_reject_shell_script","expected_behavior":"Reject .sh uploads","target_file":"app/uploads.py"}'
 ```
+
+For a reported issue, provide `issue_hint` and either an exact failing pytest
+`target_test` or `expected_behavior`. The suspected Python `target_file` is optional.
+With an existing test, ProoFix selects it from the full-suite baseline; another
+test's failure cannot confirm the reported issue.
+
+Without an existing test, ProoFix makes one bounded model request to generate a
+regression test from the issue, expected behavior, and indexed source. The test
+must execute and fail a behavioral assertion before repair is allowed. Import,
+fixture, and API errors, already-passing tests, and unavailable generation leave
+the issue unverified. This initial generator supports one undecorated pytest
+test with assertions; tests requiring mocks, filesystem writes, or network
+access are outside its supported scope. Its syntax checks are not a sandbox.
+
+The generated test is frozen by content hash and rerun after the patch. A
+skipped, missing, or changed test cannot count as a passing acceptance check.
+The report includes its source, rationale, hash, and before/after results for
+human review. A candidate PR includes the test, and the proof command recreates
+the same test on both commits. The assertion is AI-generated and must still be
+reviewed against the intended behavior; successful execution alone does not
+establish that the specification is correct.
+
+If reproduction or source targeting cannot be established, ProoFix produces no
+targeted patch or PR. Leave all issue fields empty for repository-wide analysis.
+
+The [generator benchmark](benchmarks/generator/README.md) records local
+calibration and a limited live Mistral assessment on three seeded defects.
+The latest live sample accepted three tests; each failed by assertion on the
+original, passed the reviewed correct fix, and failed by assertion on the
+incorrect and unrelated patches. Semantic validity remains unreviewed.
+Earlier samples and separate vacuous-test and ambiguity results are preserved
+in the benchmark report.
 
 Then inspect the run:
 

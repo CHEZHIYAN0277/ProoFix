@@ -16,6 +16,7 @@ from backend.models.patch import BehavioralContract, PatchBundle, PatchCandidate
 from backend.models.root_cause import RootCauseBrief
 from backend.models.validation import RetryBrief
 from backend.services.git_service import get_style_exemplar
+from backend.services.issue_targeting import resolved_issue_target
 from backend.services.llm import LLMService
 from backend.services.mci_verifier import generate_diff_from_patches
 from backend.models.repository_graph import RepairQuery
@@ -26,6 +27,9 @@ from backend.services.repair_memory import (
     summarize_matches,
 )
 from backend.services.retry_brief_builder import retry_reason_from_brief
+from backend.services.evidence_recovery import (
+    contract_hash, record_rejected_duplicate, repeats_failed_patch,
+)
 from backend.services.runtime_patch_prompt import (
     COMPLETE_FILE_RETRY_INSTRUCTION,
     build_retry_prompt_section,
@@ -43,6 +47,11 @@ class A7CodeGenerationAgent(AgentBase):
 
     async def run(self, state: RunStateModel) -> RunStateModel:
         await self.emit_status(state, "started", "Generating validated patches")
+        state.recovery_blocked_reason = None
+        if state.recovery_contract_hash and contract_hash(state) != state.recovery_contract_hash:
+            state.recovery_blocked_reason = "Issue contract or acceptance test changed during recovery"
+            await self.emit_status(state, "failed", state.recovery_blocked_reason)
+            return state
         repo = Path(state.repo_clone_path or state.repo_path).resolve()
         acquired = await self.store.acquire_lock(state.run_id)
 
@@ -62,6 +71,11 @@ class A7CodeGenerationAgent(AgentBase):
             retry_brief = self._parse_retry_brief(state.retry_brief)
 
             scope_files = self._resolve_scope_files(blast, state)
+            if state.issue_contract:
+                target = resolved_issue_target(state)
+                # A targeted run must never patch a static finding that is
+                # unrelated to its selected failing test.
+                scope_files = [target] if target and target in scope_files else []
             scope_files = self._order_scope_files(scope_files, fix_dag)
             file_sources = self._load_file_sources(repo, scope_files, state)
             plans = build_patch_plans(
@@ -72,6 +86,7 @@ class A7CodeGenerationAgent(AgentBase):
                 reproduction=state.reproduction,
                 repo_path=repo,
                 file_sources=file_sources,
+                issue_contract=state.issue_contract,
             )
 
             patches: list[PatchCandidate] = []
@@ -188,6 +203,11 @@ class A7CodeGenerationAgent(AgentBase):
                 diff_text=diff_text,
             )
             bundle_dict = bundle.model_dump(mode="json")
+            if repeats_failed_patch(bundle_dict, state.recovery_attempts):
+                self._rollback(written)
+                record_rejected_duplicate(state, bundle_dict)
+                await self.emit_status(state, "failed", state.recovery_blocked_reason)
+                return state
             await self.store.set_json(state.run_id, "patches", bundle_dict)
             state.patch_bundle = bundle_dict
 

@@ -21,7 +21,7 @@ class A5BlastGraphAgent(AgentBase):
         pinned = False
         runtime_confirmed = (state.reproduction or {}).get("status") == "CONFIRMED"
 
-        if not sig_data or not citations:
+        if not sig_data or (not citations and not state.issue_contract):
             result = BlastGraphResult(auto_patch_scope=[], scope=[], origins=[])
         else:
             sig = SemanticIntentGraph.model_validate(sig_data)

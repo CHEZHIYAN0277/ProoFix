@@ -5,15 +5,15 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.api.deps import get_runner, get_store
+from backend.models.issue import IssueFields
 from backend.orchestrator.runner import PipelineRunner
 from backend.state.redis_store import RedisStore
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 
-class CreateRunRequest(BaseModel):
+class CreateRunRequest(IssueFields):
     repo_path: str = Field(..., description="Local path or URL to target repo")
-    issue_hint: str | None = Field(None, description="Optional hint for which bug to target")
 
 
 class CreateRunResponse(BaseModel):
@@ -39,7 +39,7 @@ async def create_run(
     runner: Annotated[PipelineRunner, Depends(get_runner)],
 ) -> CreateRunResponse:
     run_id = str(uuid.uuid4())
-    await store.init_run(run_id, body.repo_path, body.issue_hint)
+    await store.init_run(run_id, body.repo_path, body.issue_hint, body.issue_contract())
     background_tasks.add_task(runner.execute, run_id)
     return CreateRunResponse(run_id=run_id, status="pending")
 

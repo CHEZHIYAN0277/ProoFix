@@ -172,6 +172,22 @@ async def test_failed_tests_never_reach_mutation_testing(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_import_failure_stops_recovery_without_behavioral_score(monkeypatch, tmp_path):
+    from backend.models.validation import ValidationFailure
+
+    scope = failing_scope()
+    scope.validation_failure = ValidationFailure(
+        failing_test="tests/test_auth.py::test_expired",
+        traceback="ModuleNotFoundError: No module named 'pkg.auth'",
+    )
+    agent = make_agent(monkeypatch, scope=scope)
+    state = await agent.run(make_state(tmp_path))
+    assert state.mutation_result["correctness_score"] is None
+    assert state.recovery_attempts[0]["failure_category"] == "environment_failure"
+    assert state.recovery_decision["route"] == "recovery_stop"
+
+
+@pytest.mark.asyncio
 async def test_empty_patch_bundle_is_unavailable_not_scored(monkeypatch, tmp_path):
     agent = make_agent(monkeypatch, scope=passing_scope())
     state = make_state(tmp_path)

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from backend.agents.a10_routing import (
     compute_fidelity_score,
     compute_scope_risk,
@@ -8,6 +10,7 @@ from backend.models.pr import AxisScores, PRRoutingDecision
 from backend.services.github_pr import GitHubPRService
 from backend.services.mci_verifier import generate_description_from_diff, verify_mci
 from backend.services.proof_bundle import build_verification_bundle
+from backend.services.issue_test_generation import generated_test_integrity_error
 from backend.state.events import A10CompletedPayload
 from backend.state.schema import RunStateModel
 
@@ -70,16 +73,33 @@ class A10MCIScorerAgent(AgentBase):
             review_section,
         )
 
-        pr_url, final_bundle = github.publish_fix_with_proof(
-            repo_path=state.repo_clone_path or state.repo_path,
-            branch=branch,
-            patch_files=patch_files,
-            bundle=preliminary_bundle,
-            commit_message=title,
-            title=title,
-            body=body,
-            draft=(pr_type == "draft"),
+        test_integrity_error = generated_test_integrity_error(
+            Path(state.repo_clone_path or state.repo_path), state.generated_test,
         )
+        if test_integrity_error:
+            state.generated_test.update(after_passed=None, validation_detail=test_integrity_error)
+        no_targeted_patch = bool(state.issue_contract and not patch_files)
+        if no_targeted_patch or test_integrity_error:
+            # A selected issue without a candidate is an analysis result, not
+            # a pull request. Keep its proof available in state without
+            # publishing an empty change.
+            pr_type = "draft"
+            review_note = (f"{test_integrity_error}. No PR was created." if test_integrity_error else
+                           "No patch generated for the selected issue. No PR was created.")
+            pr_url, final_bundle = None, preliminary_bundle
+        else:
+            if state.generated_test and state.generated_test.get("status") == "generated":
+                patch_files[state.generated_test["path"]] = state.generated_test["content"]
+            pr_url, final_bundle = github.publish_fix_with_proof(
+                repo_path=state.repo_clone_path or state.repo_path,
+                branch=branch,
+                patch_files=patch_files,
+                bundle=preliminary_bundle,
+                commit_message=title,
+                title=title,
+                body=body,
+                draft=(pr_type == "draft"),
+            )
 
         if final_bundle.steps and final_bundle.steps[0].patch_commit != preliminary_bundle.steps[0].patch_commit:
             body = github.format_pr_body_with_proof(
@@ -113,7 +133,7 @@ class A10MCIScorerAgent(AgentBase):
         await self.emit_status(
             state,
             "completed",
-            f"PR routed as {pr_type}",
+            review_note if no_targeted_patch or test_integrity_error else f"PR routed as {pr_type}",
             completed_payload.model_dump(mode="json"),
         )
         return state

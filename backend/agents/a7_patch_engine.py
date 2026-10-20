@@ -31,6 +31,7 @@ def build_patch_plans(
     reproduction: dict | None = None,
     repo_path: Path | None = None,
     file_sources: dict[str, str] | None = None,
+    issue_contract: dict | None = None,
 ) -> list[PatchPlan]:
     """Build evidence-driven patch plans from upstream agent outputs."""
     plans: list[PatchPlan] = []
@@ -75,8 +76,7 @@ def build_patch_plans(
             blast_context=blast_context,
         )
         source = sources.get(file_path, "")
-        plans.append(
-            enrich_patch_plan_from_runtime(
+        enriched = enrich_patch_plan_from_runtime(
                 plan,
                 root_cause,
                 reproduction,
@@ -84,7 +84,16 @@ def build_patch_plans(
                 source=source,
                 repo_path=repo_path,
             )
-        )
+        if issue_contract:
+            enriched.validation_goals.append(
+                f"Developer-selected test must pass: {issue_contract['target_test']}"
+            )
+            if issue_contract.get("expected_behavior"):
+                enriched.expected_behavior = (
+                    "Developer-reported expectation (not yet verified): "
+                    + issue_contract["expected_behavior"]
+                )
+        plans.append(enriched)
 
     return plans
 

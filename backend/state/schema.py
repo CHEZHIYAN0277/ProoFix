@@ -24,6 +24,7 @@ class RunStateModel(BaseModel):
     retry_count: int = 0
     ws_sequence: int = 0
     issue_hint: str | None = None
+    issue_contract: dict | None = None
     source_roots: list[str] = Field(default_factory=list)
 
     sig: dict | None = None
@@ -33,6 +34,7 @@ class RunStateModel(BaseModel):
     #: the precheck is disabled.
     environment: dict | None = None
     reproduction: dict | None = None
+    generated_test: dict | None = None
     root_cause: dict | None = None
     #: A4's `InvestigationReport` — the audit of the root-cause brief above:
     #: which sources it consulted, what each said, and how the confidence was
@@ -43,6 +45,10 @@ class RunStateModel(BaseModel):
     patch_bundle: dict | None = None
     retry_brief: dict | None = None
     validation_failure: dict | None = None
+    recovery_attempts: list[dict] = Field(default_factory=list)
+    recovery_decision: dict | None = None
+    recovery_contract_hash: str | None = None
+    recovery_blocked_reason: str | None = None
     mutation_result: dict | None = None
     security_result: dict | None = None
     pr_decision: dict | None = None
@@ -67,12 +73,14 @@ class RunState(TypedDict, total=False):
     retry_count: int
     ws_sequence: int
     issue_hint: str | None
+    issue_contract: dict | None
     source_roots: list[str]
     sig: dict
     cve_report: dict
     static_report: dict
     environment: dict
     reproduction: dict
+    generated_test: dict | None
     root_cause: dict
     investigation: dict
     blast_graph: dict
@@ -80,6 +88,10 @@ class RunState(TypedDict, total=False):
     patch_bundle: dict
     retry_brief: dict | None
     validation_failure: dict | None
+    recovery_attempts: list[dict]
+    recovery_decision: dict | None
+    recovery_contract_hash: str | None
+    recovery_blocked_reason: str | None
     mutation_result: dict
     security_result: dict
     pr_decision: dict

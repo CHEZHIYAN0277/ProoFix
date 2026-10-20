@@ -14,6 +14,94 @@ import { render, screen } from "@testing-library/react";
 import { RunReport } from "./RunReport";
 import { EMPTY_RUN_REPORT } from "./emptyModels";
 
+it("shows generated test evidence without presenting an absent after check as passed", () => {
+  render(
+    <RunReport
+      done
+      report={{
+        ...EMPTY_RUN_REPORT,
+        generatedTest: {
+          status: "generated",
+          path: "tests/test_proofix.py",
+          content: "assert total(10, 2) == 20",
+          sha256: "abc123",
+          rationale: "Two units should cost twice the price",
+          before_status: "CONFIRMED",
+          after_passed: null,
+        },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText(/Before repair: Assertion failed.*After repair: Unverified/),
+  ).toBeTruthy();
+  expect(screen.getByText(/Review whether its assertion matches/)).toBeTruthy();
+  expect(screen.getByText("assert total(10, 2) == 20")).toBeTruthy();
+  expect(screen.getByText("SHA-256: abc123")).toBeTruthy();
+});
+
+it("shows recovery category, decision, failure, and changed patch evidence", () => {
+  render(
+    <RunReport
+      done
+      report={{
+        ...EMPTY_RUN_REPORT,
+        decision: "blocked",
+        decisionLabel: "Recovery stopped",
+        recoveryAttempts: [
+          {
+            number: 2,
+            target: "auth.py",
+            diagnosis: "expiry guard missing",
+            patchHash: "abcdef1234567890",
+            failingTest: "tests/test_auth.py::test_expired",
+            failure: "assert True is False",
+            validationStatus: "executed",
+            category: "implementation_failure",
+            decision: "recovery_stop",
+            reason: "Recovery budget exhausted",
+            changedFromPrevious: { target: false, diagnosis: false, patch: true },
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText("Recovery Attempts")).toBeTruthy();
+  expect(screen.getByText("implementation failure")).toBeTruthy();
+  expect(screen.getByText("Decision: Stop for review")).toBeTruthy();
+  expect(screen.getByText("assert True is False")).toBeTruthy();
+  expect(screen.getByText("Changed: patch")).toBeTruthy();
+  expect(screen.getByText("Execution stopped · review needed")).toBeTruthy();
+});
+
+it("labels a duplicate proposal as not executed", () => {
+  render(
+    <RunReport
+      done
+      report={{
+        ...EMPTY_RUN_REPORT,
+        recoveryAttempts: [
+          {
+            number: 2,
+            target: "auth.py",
+            diagnosis: "expiry guard missing",
+            patchHash: "abcdef1234567890",
+            failingTest: null,
+            failure: null,
+            validationStatus: "not_executed",
+            category: null,
+            decision: "recovery_stop",
+            reason: "Generated patch exactly repeats a failed attempt; validation was skipped",
+            changedFromPrevious: { target: false, diagnosis: false, patch: false },
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText("not executed")).toBeTruthy();
+  expect(screen.getByText("Changed: nothing")).toBeTruthy();
+});
+
 describe("RunReport trust score", () => {
   it("reports an unmeasured trust score as unmeasured, never as a number", () => {
     render(<RunReport done report={{ ...EMPTY_RUN_REPORT, trustScore: null }} />);
