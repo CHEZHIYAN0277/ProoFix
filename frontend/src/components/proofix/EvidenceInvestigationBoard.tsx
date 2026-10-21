@@ -338,6 +338,11 @@ function ClaimCard({ report }: { report: InvestigationReport }) {
       <div className="text-[9px] font-semibold uppercase tracking-wider text-ink-soft">
         Root cause
       </div>
+      {report.diagnosisStatus && (
+        <div className="mt-1 text-[10px] font-semibold uppercase text-ink-soft">
+          Diagnosis evidence: {report.diagnosisStatus}
+        </div>
+      )}
       <p className="mt-1 min-w-0 break-words text-[13px] font-medium leading-relaxed text-ink">
         {report.rootCause ?? "Not measured — A4 had no root cause to report."}
       </p>
@@ -369,7 +374,7 @@ function ClaimCard({ report }: { report: InvestigationReport }) {
         {report.rootCauseSource && (
           <span>
             {report.rootCauseSource === "llm"
-              ? "LLM analysis, citations re-verified"
+              ? "LLM hypothesis, source locations checked"
               : "Deterministic analysis, no LLM"}
           </span>
         )}
@@ -723,6 +728,9 @@ function LadderAndBranch({ report }: { report: InvestigationReport }) {
     <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
       <div role="group" aria-label="Citation ladder" className="min-w-0">
         <SectionLabel>Citation ladder</SectionLabel>
+        <p className="mb-2 text-[10px] leading-snug text-ink-soft">
+          Located source lines identify where to review a claim; they do not confirm its meaning.
+        </p>
         {citations.length ? (
           <ol className="space-y-2 border-l border-border pl-3">
             {shown.map((c) => (
@@ -1121,14 +1129,13 @@ export function EvidenceInvestigationBoard({
             Evidence Investigation
           </h3>
           <p className="mt-0.5 max-w-prose text-[11px] text-ink-soft">
-            Multiple independent sources converge on one location — that convergence is why the root
-            cause is credible.
+            Source locations, runtime observations and claim support are shown separately.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <ProvenanceToggle verifiedOnly={verifiedOnly} onChange={setVerifiedOnly} />
           <div className="text-right">
-            <div className="text-[9px] uppercase tracking-wider text-ink-soft">Status</div>
+            <div className="text-[9px] uppercase tracking-wider text-ink-soft">Evidence coverage</div>
             <div
               className="text-sm font-semibold"
               style={{ color: INVESTIGATION_COLOR[report.status] }}

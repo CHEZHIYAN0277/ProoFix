@@ -92,6 +92,8 @@ export interface InvestigationReport {
   rootCause: string | null;
   summary: string | null;
   rootCauseSource: RootCauseSource | null;
+  /** Independent claim check; absent for reports created before this field existed. */
+  diagnosisStatus?: "supported" | "contradicted" | "incomplete" | "unavailable";
 
   /** A4's evidence-weighted confidence. `null` when nothing was scored. */
   confidence: number | null;

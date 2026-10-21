@@ -22,11 +22,18 @@ def should_reinvestigate(state: dict) -> Literal["investigate", "blast_scope", "
                 or (recovery_category == "incorrect_diagnosis" and contradiction_remains)):
             return "recovery_stop"
     if state.get("reinvestigation_exhausted"):
-        return "blast_scope"
+        return "recovery_stop"
     root_cause = state.get("root_cause") or {}
     if root_cause.get("evidence_incomplete"):
-        return "blast_scope"
+        return "recovery_stop"
+    if root_cause.get("diagnosis_status") == "unavailable":
+        return "recovery_stop"
+    if (root_cause.get("diagnosis_status") == "contradicted"
+            and not root_cause.get("reinvestigation_required")):
+        return "recovery_stop"
     count = root_cause.get("reinvestigation_count", 0)
+    if root_cause.get("reinvestigation_required") and count > MAX_REINVESTIGATIONS:
+        return "recovery_stop"
     if root_cause.get("reinvestigation_required") and count <= MAX_REINVESTIGATIONS:
         return "investigate"
     return "blast_scope"

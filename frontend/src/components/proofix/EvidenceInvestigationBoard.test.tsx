@@ -154,6 +154,16 @@ beforeEach(() => {
 });
 
 describe("EvidenceInvestigationBoard", () => {
+  it("separates complete evidence coverage from an incomplete diagnosis", async () => {
+    getInvestigation.mockResolvedValue({ ...clone(REPORT), status: "complete", diagnosisStatus: "incomplete" });
+    render(<EvidenceInvestigationBoard runId="run-1" />);
+
+    const claim = await screen.findByRole("group", { name: /root cause claim/i });
+    expect(within(claim).getByText("Diagnosis evidence: incomplete")).toBeTruthy();
+    expect(screen.getByText("Evidence coverage")).toBeTruthy();
+    expect(screen.getByText("COMPLETE")).toBeTruthy();
+  });
+
   it("renders the root cause claim, reproduction verdict and location", async () => {
     getInvestigation.mockResolvedValue(clone(REPORT));
     render(<EvidenceInvestigationBoard runId="run-1" />);

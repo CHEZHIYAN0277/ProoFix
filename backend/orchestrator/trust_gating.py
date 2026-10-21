@@ -100,6 +100,16 @@ def draft_reasons(model: RunStateModel, max_retries: int | None = None) -> list[
             )
         )
 
+    if root.get("citations") and (root.get("diagnosis_status") != "supported" or not all(
+        citation.get("claim_support_status") == "supported"
+        for citation in root["citations"]
+    )):
+        reasons.append(DraftReason(
+            "diagnosis_unverified",
+            "Source locations do not establish that the root-cause explanation is true. "
+            "Manual diagnosis review required before merge.",
+        ))
+
     repro_reason = reproduction_draft_reason(model.reproduction or {})
     if repro_reason:
         reasons.append(repro_reason)

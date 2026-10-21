@@ -35,6 +35,7 @@ class RunStateModel(BaseModel):
     environment: dict | None = None
     reproduction: dict | None = None
     generated_test: dict | None = None
+    acceptance_test: dict | None = None
     root_cause: dict | None = None
     #: A4's `InvestigationReport` — the audit of the root-cause brief above:
     #: which sources it consulted, what each said, and how the confidence was
@@ -54,6 +55,7 @@ class RunStateModel(BaseModel):
     pr_decision: dict | None = None
     base_commit_sha: str = ""
     proof_bundle: dict | None = None
+    publication_result: dict | None = None
     reproduction_confidence: ReproductionConfidence = "full_suite"
 
     force_draft_pr: bool = False
@@ -81,6 +83,7 @@ class RunState(TypedDict, total=False):
     environment: dict
     reproduction: dict
     generated_test: dict | None
+    acceptance_test: dict | None
     root_cause: dict
     investigation: dict
     blast_graph: dict
@@ -97,6 +100,7 @@ class RunState(TypedDict, total=False):
     pr_decision: dict
     base_commit_sha: str
     proof_bundle: dict
+    publication_result: dict
     reproduction_confidence: ReproductionConfidence
     force_draft_pr: bool
     validation_exhausted: bool

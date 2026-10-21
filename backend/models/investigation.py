@@ -48,7 +48,8 @@ EvidenceStance = Literal["supporting", "contradicting", "neutral"]
 SubjectKind = Literal["runtime_failure", "static_finding"]
 
 #: ``complete``   — a subject, a root cause, and every source either answered or
-#:                  is honestly reported as unavailable
+#:                  is honestly reported as unavailable. This measures coverage,
+#:                  not whether the diagnosis is true; see diagnosis_status.
 #: ``partial``    — a subject and a root cause, but one or more sources could
 #:                  not be consulted
 #: ``no_finding`` — nothing to investigate: neither A3 nor A3.5 produced a subject
@@ -137,6 +138,7 @@ class InvestigationReport(BaseModel):
     root_cause: str | None = None
     summary: str | None = None
     root_cause_source: RootCauseSource | None = None
+    diagnosis_status: Literal["supported", "contradicted", "incomplete", "unavailable"] = "incomplete"
 
     #: A4's own evidence-weighted confidence (`root_cause_builder`), never a
     #: constant. `None` when no evidence was available to score.

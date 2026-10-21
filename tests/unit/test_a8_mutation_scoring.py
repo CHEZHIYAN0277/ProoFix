@@ -66,6 +66,32 @@ async def _noop(*args, **kwargs):
     return None
 
 
+@pytest.mark.asyncio
+async def test_unestablished_causality_stops_before_mutation_and_security(monkeypatch, tmp_path):
+    agent = make_agent(monkeypatch, scope=passing_scope())
+    state = make_state(tmp_path)
+    state.acceptance_test = {
+        "path": "tests/test_auth.py", "nodeid": "tests/test_auth.py::test_expired",
+        "sha256": "pinned",
+    }
+
+    async def inconclusive(*args, **kwargs):
+        return {
+            "behavioral_change_detected": True, "patch_relevance_established": True,
+            "causal_effect_supported": None, "acceptance_test_passed": True,
+            "reason": "Counterfactual timed out",
+        }
+
+    monkeypatch.setattr("backend.agents.a8_mutation_validator.evaluate_patch_causality", inconclusive)
+    agent._run_mutmut = MagicMock(side_effect=AssertionError("mutation must not run"))
+    await agent.run(state)
+
+    assert state.mutation_result["patch_causality"]["causal_effect_supported"] is None
+    assert state.mutation_result["correctness_score"] is None
+    assert state.recovery_decision["route"] == "recovery_stop"
+    assert state.recovery_blocked_reason == "Counterfactual timed out"
+
+
 def make_agent(monkeypatch, *, scope, mutmut_results=None, mutmut_exit=0):
     """Build A8 with scoped validation and mutmut subprocess calls stubbed."""
 

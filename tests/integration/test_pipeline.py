@@ -30,14 +30,16 @@ async def test_pipeline_end_to_end(redis_client):
     await store.init_run(run_id, VULNAPI_PATH)
 
     result = await runner.execute(run_id)
-    assert result.status == "completed"
+    # Stub A7 returns unchanged files; a run without a substantive patch must stop.
+    assert result.status == "blocked"
+    assert "substantive patch" in result.recovery_blocked_reason
     assert result.sig is not None
     assert result.cve_report is not None
     assert result.static_report is not None
     assert result.reproduction is not None
-    assert result.pr_decision is not None
+    assert result.patch_bundle is None
 
     events = await store.get_events(run_id)
     agent_ids = {e.agent_id for e in events}
     assert "A1" in agent_ids or "A1+A2+A3" in {e.agent_id for e in events}
-    assert "A10" in agent_ids
+    assert "A7" in agent_ids

@@ -164,8 +164,9 @@ def compute_confidence_breakdown(
       (`RUNTIME_CONFIRMED_WEIGHT`, `FINDING_WEIGHT`, `CVE_CRITICAL_WEIGHT`,
       `STACK_WEIGHT` — set where the reference is created, in
       `collect_evidence_refs`);
-    * `VERIFIED_CITATION_WEIGHT` per citation the verifier anchored to real
-      source — unverified citations contribute nothing;
+    * `VERIFIED_CITATION_WEIGHT` per independently supported claim. A source
+      location alone contributes nothing; A4 currently passes zero because it
+      has no semantic claim checker;
     * `SOURCE_DIVERSITY_BONUS` when three or more distinct source kinds agree,
       because independent corroboration is worth more than repetition;
     * `RUNTIME_CONFIRMED_BONUS` when A3.5 actually reproduced the failure.

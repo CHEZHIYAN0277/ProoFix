@@ -140,7 +140,9 @@ async def run_case(case: str) -> dict:
                 revised = trace.count("investigate") > 1
                 state.root_cause = {
                     "root_cause": "expiry comparison missing" if revised else "expiry logic suspected",
-                    "evidence_incomplete": case == "insufficient",
+                    # Initial evidence permits one patch; reinvestigation then
+                    # fails to resolve the newly exposed evidence gap.
+                    "evidence_incomplete": case == "insufficient" and revised,
                 }
                 state.investigation = {
                     "status": "partial" if case == "insufficient" else "complete",
@@ -186,6 +188,10 @@ async def run_case(case: str) -> dict:
 
             async def validate_mutation(self, state):
                 trace.append("validate_mutation")
+                if case == "insufficient":
+                    # The gap is discovered during validation, after the
+                    # initial investigation permitted a first patch.
+                    state.root_cause["evidence_incomplete"] = True
                 return await self.a8.run(state)
 
             async def validate_security(self, state):

@@ -336,7 +336,47 @@ def is_no_op_patch(original: str, patched: str) -> bool:
 
 
 def has_semantic_diff(original: str, patched: str) -> bool:
-    return not is_no_op_patch(original, patched)
+    try:
+        return ast.dump(ast.parse(original), include_attributes=False) != ast.dump(
+            ast.parse(patched), include_attributes=False
+        )
+    except SyntaxError:
+        return not is_no_op_patch(original, patched)
+
+
+def changed_python_symbols(original: str, patched: str) -> set[str]:
+    """Names of changed definitions, including nested functions and methods.
+
+    Module-level statements and imports are reported as ``<module>``. This is
+    a structural comparison, not a claim that a behavioral fix is correct.
+    """
+    def definitions(source: str) -> dict[str, str]:
+        found: dict[str, str] = {}
+
+        def visit(body: list[ast.stmt], prefix: str = "") -> None:
+            for node in body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    name = f"{prefix}.{node.name}" if prefix else node.name
+                    own = ast.parse(ast.unparse(node))
+                    definition = own.body[0]
+                    if isinstance(definition, ast.ClassDef):
+                        definition.body = [item for item in definition.body if not isinstance(
+                            item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                        )]
+                    found[name] = ast.dump(definition, include_attributes=False)
+                    if isinstance(node, ast.ClassDef):
+                        visit(node.body, name)
+
+        tree = ast.parse(source)
+        visit(tree.body)
+        module = [node for node in tree.body if not isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        )]
+        found["<module>"] = ast.dump(ast.Module(body=module, type_ignores=[]), include_attributes=False)
+        return found
+
+    before, after = definitions(original), definitions(patched)
+    return {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
 
 
 ABBREVIATION_MARKERS = (
@@ -387,13 +427,23 @@ def is_abbreviated_patch(original: str, patched: str) -> bool:
     return False
 
 
-def validate_patch_integrity(original: str, patched: str) -> tuple[bool, str | None]:
+def validate_patch_integrity(
+    original: str, patched: str, *, file: str = "", target_symbol: str | None = None,
+) -> tuple[bool, str | None]:
     if is_no_op_patch(original, patched):
         return False, "no_op"
     try:
         ast.parse(patched)
     except SyntaxError:
         return False, "syntax_error"
+    if not file or file.endswith(".py"):
+        if not has_semantic_diff(original, patched):
+            return False, "non_behavioral_change"
+        if target_symbol:
+            changed = changed_python_symbols(original, patched)
+            if not any(name == target_symbol or name.endswith(f".{target_symbol}")
+                       for name in changed):
+                return False, "unrelated_target_symbol"
     if is_abbreviated_patch(original, patched):
         return False, "abbreviated"
     return True, None

@@ -153,6 +153,25 @@ describe("RunReport decision badge", () => {
 });
 
 describe("RunReport GitHub action", () => {
+  it("labels a failed publication as unpublished while retaining the proof hash", () => {
+    render(
+      <RunReport
+        done
+        report={{
+          ...EMPTY_RUN_REPORT,
+          proofBundle: "sha256:abc123",
+          publication: {
+            status: "failed",
+            reason: "GitHub push failed (GitCommandError)",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("Unpublished")).toBeTruthy();
+    expect(screen.getByText("sha256:abc123")).toBeTruthy();
+    expect(screen.getByText("GitHub push failed (GitCommandError)")).toBeTruthy();
+  });
+
   it("opens the published PR URL in a new tab", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     render(

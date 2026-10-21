@@ -2,6 +2,9 @@ from datetime import datetime
 from pathlib import Path
 
 from backend.agents.base import AgentBase
+from backend.services.acceptance_test_integrity import (
+    acceptance_test_integrity_error, pin_acceptance_test,
+)
 from backend.models.reproduction import ReproductionResult, ReproductionStatus
 from backend.services.issue_test_generation import (
     generate_issue_test, generated_test_integrity_error, generated_test_replay_command,
@@ -68,6 +71,7 @@ class A35ReproductionAgent(AgentBase):
                     "reason": result.infra_detail,
                 })
                 return state
+            state.acceptance_test = pin_acceptance_test(repo, requested_test)
         report_path = pytest_report_path(state.run_id)
 
         if report_path.exists():
@@ -106,6 +110,13 @@ class A35ReproductionAgent(AgentBase):
             report, code, stdout, stderr, report_path, repo_root=repo,
             requested_test=requested_test,
         )
+        acceptance_error = acceptance_test_integrity_error(repo, state.acceptance_test)
+        if acceptance_error:
+            result = ReproductionResult(
+                status=ReproductionStatus.UNCONFIRMED, requested_test=requested_test,
+                infra_detail=acceptance_error, report_path=str(report_path),
+                stdout=stdout, stderr=stderr, exit_code=code,
+            )
         if state.generated_test and state.generated_test.get("status") == "generated":
             selected = next((t for t in (report or {}).get("tests", []) if t.get("nodeid") == requested_test), {})
             call = selected.get("call") or {}

@@ -67,14 +67,25 @@ def test_should_reinvestigate_respects_max_and_exhaustion():
     assert should_reinvestigate(state) == "investigate"
 
     state["root_cause"]["reinvestigation_count"] = MAX_REINVESTIGATIONS + 1
-    assert should_reinvestigate(state) == "blast_scope"
+    assert should_reinvestigate(state) == "recovery_stop"
 
     state = {"reinvestigation_exhausted": True, "root_cause": {"reinvestigation_required": True}}
-    assert should_reinvestigate(state) == "blast_scope"
+    assert should_reinvestigate(state) == "recovery_stop"
 
     state = {"root_cause": {"evidence_incomplete": True, "reinvestigation_required": True}}
-    assert should_reinvestigate(state) == "blast_scope"
+    assert should_reinvestigate(state) == "recovery_stop"
 
+
+def test_located_citation_does_not_clear_diagnosis_review_gate():
+    from backend.orchestrator.trust_gating import draft_reasons
+
+    state = RunStateModel(
+        run_id="unproven-diagnosis",
+        root_cause={"citations": [{"file": "calculator.py", "line": 1,
+                                  "verified": True, "source_located": True,
+                                  "claim_support_status": "unverified"}]},
+    )
+    assert "diagnosis_unverified" in {reason.code for reason in draft_reasons(state)}
 
 def test_apply_trust_gates_validation_exhausted():
     model = RunStateModel(

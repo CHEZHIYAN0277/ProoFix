@@ -299,8 +299,7 @@ export function RunReport({
                       {report.rootCause.claim}
                     </span>
                   )}
-                  {/* Whether the citation was checked against source is the
-                    difference between evidence and assertion — say which. */}
+                  {/* A source anchor does not verify the diagnosis claim. */}
                   <span
                     className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium ${
                       report.rootCause.verified
@@ -308,7 +307,7 @@ export function RunReport({
                         : "bg-status-retry-bg text-status-retry"
                     }`}
                   >
-                    {report.rootCause.verified ? "citation verified" : "citation unverified"}
+                    {report.rootCause.verified ? "source located · claim unverified" : "source not located"}
                   </span>
                 </div>
               </div>
@@ -474,14 +473,19 @@ export function RunReport({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-status-completed">
-                        Signed artifact
+                        Proof artifact
                       </span>
                       <span className="text-[10px] text-ink-soft">·</span>
-                      <span className="text-[10px] text-ink-soft">Verified</span>
+                      <span className="text-[10px] text-ink-soft">
+                        {report.publication?.status === "published" ? "Published" : "Unpublished"}
+                      </span>
                     </div>
                     <div className="mt-1 truncate font-mono text-[12px] text-ink">
                       {report.proofBundle}
                     </div>
+                    {report.publication?.reason && (
+                      <p className="mt-1 text-[11px] text-ink-soft">{report.publication.reason}</p>
+                    )}
                   </div>
                 </div>
               </div>

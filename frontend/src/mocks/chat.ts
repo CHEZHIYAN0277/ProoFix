@@ -30,12 +30,12 @@ export function mockAnswerer(q: string): string {
   ) {
     return `### Agent Pipeline Execution Summary
 
-ProoFix executed **11 autonomous agents** across the repository repair pipeline. The pipeline successfully reproduced the issue, anchored 1/1 verified citation, generated candidate patches, but concluded in a **Draft PR** due to mutation validation thresholds.
+ProoFix executed **11 autonomous agents** across the repository repair pipeline. The pipeline reproduced the issue, located 1/1 cited source locations, generated candidate patches, but concluded in a **Draft PR** due to mutation validation thresholds and unreviewed diagnosis claims.
 
 ### Run Summary & Metrics
 • **Repository**: \`vulnapi\` (Python 3.11)
 • **Reproduction**: \`pytest\` reproduced runtime failure in \`test_auth.py\` (100% confidence)
-• **Citations**: 1/1 citations verified against source (\`auth/token.py:142\`)
+• **Citations**: 1/1 source locations found (\`auth/token.py:142\`); diagnosis claim requires review
 • **Patch Status**: Candidate patch generated touching 2 files (\`+14 / −6\`)
 • **Validation**: Mutation score **0.81** (Kill threshold: 0.92 — failed)
 • **Routing Decision**: **Draft PR** (Trust Score: 0.83 / 0.90 required for auto-merge)
@@ -44,7 +44,7 @@ ProoFix executed **11 autonomous agents** across the repository repair pipeline.
 \`\`\`
 [A0.5 Repo Intel] ──► [A1 SIG Graph] ──► [A3.5 Repro Gate: PASSED]
                                                   │
-[A6 Fix DAG] ◄── [A5.5 Blast Radius] ◄── [A4 Investigation: VERIFIED]
+[A6 Fix DAG] ◄── [A5.5 Blast Radius] ◄── [A4 Investigation: SOURCE LOCATED]
       │
       ▼
 [A7 Patch Engine] ──► [A8 Mutation Validation: 81%] ──► [A10 Decision: DRAFT PR]
@@ -61,7 +61,7 @@ The defect originates in \`auth/token.py\` inside the \`validate_token()\` funct
 ### Run Summary
 • **Target Function**: \`validate_token()\` in \`auth/token.py:142\`
 • **Detection Mechanism**: Static Rule \`sec-jwt-04\` + Runtime pytest reproduction
-• **Investigation Anchor**: \`1/1\` citation verified against AST
+• **Investigation Anchor**: \`1/1\` source locations found by AST; claim remains unverified
 • **Impact Severity**: High (Authentication Bypass vulnerability)
 
 ### Vulnerability & Call Topology Graph

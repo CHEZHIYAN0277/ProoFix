@@ -39,6 +39,8 @@ class PatchCandidate(BaseModel):
     original: str
     patched: str
     method: Literal["ast_validated_write", "libcst"] = "ast_validated_write"
+    target_symbol: str | None = None
+    changed_symbols: list[str] = Field(default_factory=list)
 
 
 class PatchBundle(BaseModel):

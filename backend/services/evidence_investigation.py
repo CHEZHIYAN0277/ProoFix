@@ -378,12 +378,7 @@ def _reproduction_items(
 
 
 def _source_items(brief: RootCauseBrief) -> list[EvidenceItem]:
-    """Citations, split by whether the verifier could anchor them.
-
-    An unverified citation is the one place A4 produces genuine *contradicting*
-    evidence: a claim was made about a file and line, the verifier went looking,
-    and the source does not bear it out.
-    """
+    """Report source anchoring separately from semantic claim support."""
     items: list[EvidenceItem] = []
 
     if not brief.citations:
@@ -407,11 +402,16 @@ def _source_items(brief: RootCauseBrief) -> list[EvidenceItem]:
                 description=citation.claim
                 or ("Claim anchored to source." if verified else "Claim could not be anchored."),
                 status="present" if verified else "absent",
-                stance="supporting" if verified else "contradicting",
+                stance=("supporting" if citation.claim_support_status == "supported"
+                        else "contradicting" if citation.claim_support_status == "contradicted"
+                        or not verified else "neutral"),
                 detail={
                     "file": citation.file,
                     "line": citation.line,
                     "verified": verified,
+                    "sourceLocated": verified,
+                    "claimSupportStatus": citation.claim_support_status,
+                    "claimSupportReason": citation.claim_support_reason,
                     "claim": citation.claim,
                     # There is no source viewer behind this: the repository clone
                     # is removed when the run finishes, so A4 cannot serve the
@@ -609,6 +609,7 @@ def build_investigation_report(
         root_cause=brief.root_cause or None,
         summary=brief.summary or None,
         root_cause_source=root_cause_source,
+        diagnosis_status=brief.diagnosis_status,
         # No evidence means no confidence — not zero confidence. The breakdown
         # is empty in exactly the same case, so the two never disagree.
         confidence=brief.confidence if confidence_components else None,

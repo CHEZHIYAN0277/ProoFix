@@ -246,15 +246,18 @@ def verify_citation(
     line = int(citation.get("line") or 1)
     raw_file = str(citation.get("file") or "")
 
+    # A matching symbol or line locates source; it cannot prove the prose claim.
+    # Overwrite caller-supplied status so an LLM cannot assert its own support.
+    citation = {**citation, "claim_support_status": "unverified"}
     resolved = resolve_citation_path(repo_path, raw_file, sig=sig)
     if not resolved:
-        return {**citation, "verified": False}, "unresolved"
+        return {**citation, "verified": False, "source_located": False}, "unresolved"
 
     full = repo_path / resolved
     try:
         source = full.read_text(encoding="utf-8")
     except OSError:
-        return {**citation, "file": resolved, "verified": False}, "unresolved"
+        return {**citation, "file": resolved, "verified": False, "source_located": False}, "unresolved"
 
     lines = source.splitlines()
     fingerprint = build_fingerprint(claim, lines=lines, line=line)
@@ -265,6 +268,7 @@ def verify_citation(
             "file": resolved,
             "line": line,
             "verified": True,
+            "source_located": True,
         }, "verified_exact"
 
     window_line = _verify_line_window(lines, line, fingerprint)
@@ -274,6 +278,7 @@ def verify_citation(
             "file": resolved,
             "line": window_line,
             "verified": True,
+            "source_located": True,
         }, "verified_line_window"
 
     if fingerprint.function_name and _function_exists_in_ast(source, fingerprint.function_name):
@@ -282,6 +287,7 @@ def verify_citation(
             "file": resolved,
             "line": line,
             "verified": True,
+            "source_located": True,
         }, "verified_ast"
 
     anywhere = _verify_fingerprint_anywhere(lines, fingerprint, line)
@@ -291,6 +297,7 @@ def verify_citation(
             "file": resolved,
             "line": anywhere,
             "verified": True,
+            "source_located": True,
         }, "verified_fingerprint"
 
     return {
@@ -298,6 +305,7 @@ def verify_citation(
         "file": resolved,
         "line": line,
         "verified": False,
+        "source_located": False,
     }, "unresolved"
 
 

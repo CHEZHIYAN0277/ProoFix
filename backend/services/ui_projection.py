@@ -441,6 +441,13 @@ def run_decision(state: RunStateModel) -> tuple[str, str]:
         return "blocked", label
     if state.issue_contract and not (state.patch_bundle or {}).get("patches") and state.pr_decision:
         return "draft", "No patch generated"
+    publication_status = (state.publication_result or {}).get("status")
+    if publication_status == "failed":
+        return "draft", "Publication failed"
+    if publication_status == "disabled":
+        return "draft", "Publication disabled"
+    if publication_status == "dry_run":
+        return "draft", "Dry run — no PR"
     decision = (state.pr_decision or {}).get("pr_type")
     if decision == "auto_mergeable":
         return "merge", "Auto Merge"
@@ -670,7 +677,7 @@ def _narrative_detail(card: str, state: RunStateModel) -> list[str]:
         if root.get("root_cause"):
             out.append(str(root["root_cause"])[:220])
         if citations:
-            out.append(f"{len(verified)}/{len(citations)} citations verified against source.")
+            out.append(f"{len(verified)}/{len(citations)} source locations found; diagnosis still requires review.")
         return out
 
     if card == "blast":
@@ -1093,11 +1100,11 @@ def _evidence_for(
         citations = root.get("citations") or []
         return payload(
             "Root Cause Brief",
-            "Every claim anchored to a verified file and line.",
+            "Source locations checked; claim support reported separately.",
             [
                 field("Summary", str(root.get("summary") or "—")[:120]),
                 field("Citations", len(citations), True),
-                field("Verified", sum(1 for c in citations if c.get("verified")), True),
+                field("Located", sum(1 for c in citations if c.get("verified")), True),
                 field("Confidence", f"{_pct((root.get('confidence') or 0) * 100)}%", True),
             ],
             [f"{c.get('file')}:{c.get('line')}" for c in citations[:5]],
@@ -1107,7 +1114,7 @@ def _evidence_for(
         blast = state.blast_graph or {}
         return payload(
             "Impact Set",
-            "Files reachable from the confirmed origin.",
+            "Files reachable from the resolved origin.",
             [
                 field("Origins", ", ".join(blast.get("origins") or []) or "—", True),
                 field("In scope", len(blast.get("scope") or []), True),
@@ -2677,6 +2684,7 @@ def build_investigation(state: RunStateModel) -> dict | None:
         "rootCause": report.get("root_cause"),
         "summary": report.get("summary"),
         "rootCauseSource": report.get("root_cause_source"),
+        "diagnosisStatus": report.get("diagnosis_status"),
         "confidence": report.get("confidence"),
         "confidenceBreakdown": [
             {
@@ -3351,7 +3359,9 @@ def build_run_report(state: RunStateModel, events: list[AgentStatusEvent]) -> di
     security = state.security_result or {}
     evidence = [
         {"ok": repro.get("status") == "CONFIRMED", "text": "Runtime reproduced"},
-        {"ok": bool(citations) and all(c.get("verified") for c in citations), "text": "Root cause confirmed"},
+        {"ok": root.get("diagnosis_status") == "supported" and bool(citations)
+         and all(c.get("claim_support_status") == "supported" for c in citations),
+         "text": "Root-cause claims supported"},
         {"ok": bool(state.blast_graph), "text": "Blast radius analyzed"},
         _mutation_evidence(mutation),
         # A skipped re-scan is not a clean re-scan — report it as not run. The
@@ -3390,6 +3400,7 @@ def build_run_report(state: RunStateModel, events: list[AgentStatusEvent]) -> di
         "decision": decision,
         "decisionLabel": label,
         "prUrl": (state.pr_decision or {}).get("pr_url"),
+        "publication": state.publication_result,
         "trustScore": _trust_score(state),
         # The gate A10 actually applies, normalised to the 0-1 scale the trust
         # score uses. The previous 0.9 matched no threshold in the codebase, so

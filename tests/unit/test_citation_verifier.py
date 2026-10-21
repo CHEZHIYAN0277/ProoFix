@@ -7,6 +7,8 @@ from backend.services.citation_verifier import (
     resolve_citation_path,
     verify_citation,
 )
+from backend.models.root_cause import Citation, RootCauseBrief
+from backend.services.evidence_investigation import _source_items
 
 VULNAPI = Path(__file__).parent.parent.parent / "vulnapi"
 AUTH_SOURCE = (VULNAPI / "vulnapi/auth.py").read_text(encoding="utf-8")
@@ -103,6 +105,22 @@ def test_truly_invalid_citation_unresolved(repo: Path):
     result, method = verify_citation(repo, citation, sig=SIG)
     assert result["verified"] is False
     assert method == "unresolved"
+
+
+def test_located_function_does_not_prove_false_claim(tmp_path: Path):
+    (tmp_path / "calculator.py").write_text("def calculate():\n    return 1\n", encoding="utf-8")
+    result, method = verify_citation(tmp_path, {
+        "file": "calculator.py", "line": 1,
+        "claim": "calculate() deletes all customer records from the database",
+        "claim_support_status": "supported",
+    })
+    assert method == "verified_exact"
+    assert result["source_located"] is True
+    assert result["verified"] is True  # legacy anchor field
+    assert result["claim_support_status"] == "unverified"
+    item = _source_items(RootCauseBrief(citations=[Citation(**result)]))[0]
+    assert item.stance == "neutral"
+    assert item.detail["claimSupportStatus"] == "unverified"
 
 
 def test_wrong_file_for_auth_claim_unresolved(repo: Path):

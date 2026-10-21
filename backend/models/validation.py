@@ -53,6 +53,7 @@ class RetryBrief(BaseModel):
 
 class MutationValidationResult(BaseModel):
     pytest_passed: bool = False
+    patch_causality: dict | None = None
     #: Whether pytest executed at all. `pytest_passed=False` covers both "the
     #: suite ran and failed" and "pytest was never importable in the target
     #: repository"; only this field separates them, and the difference decides

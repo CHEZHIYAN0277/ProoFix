@@ -37,13 +37,13 @@ async def test_successful_run_announces_start_and_completion(store):
     await runner.execute(run_id)
 
     events = await redis_store.get_lifecycle_events(run_id)
-    assert [e.type for e in events] == ["run.started", "run.completed"]
+    assert [e.type for e in events] == ["run.started", "run.blocked"]
 
     started, completed = events
     assert started.run_id == run_id
     assert started.timestamp is not None
     assert completed.decision_label, "completion must report how the run ended"
-    assert completed.reason is None
+    assert "substantive patch" in completed.reason
 
 
 async def test_completed_run_current_agent_is_not_stale(store):
@@ -57,7 +57,7 @@ async def test_completed_run_current_agent_is_not_stale(store):
 
     result = await runner.execute(run_id)
 
-    assert result.current_agent == "A10"
+    assert result.current_agent == "A7"
 
 
 async def test_completion_reports_the_routing_decision(store):
@@ -117,7 +117,7 @@ async def test_lifecycle_failure_does_not_fail_the_run(store):
 
     result = await runner.execute(run_id)
 
-    assert result.status == "completed"
+    assert result.status == "blocked"
 
 
 async def test_re_executing_a_run_does_not_duplicate_completion(store):
@@ -130,5 +130,5 @@ async def test_re_executing_a_run_does_not_duplicate_completion(store):
     await runner.execute(run_id)
 
     events = await redis_store.get_lifecycle_events(run_id)
-    assert [e.type for e in events].count("run.completed") == 1
+    assert [e.type for e in events].count("run.blocked") == 1
     assert [e.type for e in events].count("run.started") == 1

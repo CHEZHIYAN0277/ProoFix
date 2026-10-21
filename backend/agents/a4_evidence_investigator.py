@@ -11,6 +11,9 @@ from backend.services.citation_verifier import (
     coerce_llm_citations,
     verify_all_citations_with_metrics,
 )
+from backend.services.claim_support import (
+    assess_claim_support, blocking_evidence_gap, diagnosis_status,
+)
 from backend.services.evidence_investigation import build_investigation_report
 from backend.services.llm import LLMService
 from backend.services.root_cause_builder import (
@@ -106,13 +109,33 @@ class A4EvidenceInvestigatorAgent(AgentBase):
             [c.model_dump() for c in brief.citations],
             sig=state.sig,
         )
-        brief.citations = [Citation(**c) for c in validated]
-        verified_count = sum(1 for c in brief.citations if c.verified)
+        assessed = []
+        assessments = []
+        for citation in validated:
+            verdict = assess_claim_support(
+                repo, citation, issue_contract=state.issue_contract,
+                reproduction=state.reproduction, acceptance_test=state.acceptance_test,
+            )
+            assessments.append(verdict)
+            assessed.append({**citation, "claim_support_status": verdict.status,
+                             "claim_support_reason": verdict.reason})
+        brief.citations = [Citation(**c) for c in assessed]
+        brief.diagnosis_status = diagnosis_status(brief.root_cause, assessed)
+        if state.issue_contract and blocking_evidence_gap(assessments):
+            brief.evidence_incomplete = True
+        # Location alone must not raise confidence in the diagnosis.
+        verified_count = (sum(1 for c in brief.citations if c.claim_support_status == "supported")
+                          if brief.diagnosis_status == "supported" else 0)
         brief.confidence, confidence_components = compute_confidence_breakdown(
             evidence_refs, verified_count, reproduction
         )
 
-        unverified = [c for c in brief.citations if not c.verified]
+        unverified = [c for c in brief.citations
+                      if not c.verified or c.claim_support_status == "contradicted"]
+        if not brief.citations:
+            # No citation is an absence of evidence, not a clean investigation.
+            brief.evidence_incomplete = True
+            state.reinvestigation_exhausted = True
         if unverified:
             if prior_count < MAX_REINVESTIGATIONS:
                 brief.reinvestigation_required = True

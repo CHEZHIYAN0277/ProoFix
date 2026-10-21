@@ -10,6 +10,7 @@ from backend.services.mutation_parser import (
 from backend.services.retry_brief_builder import build_retry_brief
 from backend.services.evidence_recovery import record_attempt
 from backend.services.scoped_validation import run_scoped_validation
+from backend.services.patch_causality import evaluate_patch_causality
 from backend.services.subprocess_runner import PYTHON, run_command
 from backend.state.schema import RunStateModel
 
@@ -54,13 +55,27 @@ class A8MutationValidatorAgent(AgentBase):
             baseline_failures=baseline_failures,
             timeout=120,
             **({"generated_test": state.generated_test} if state.generated_test else {}),
+            acceptance_test=state.acceptance_test,
         )
+
+        causality = None
+        if state.acceptance_test and patch_bundle.get("patches"):
+            target_symbol = next((p.get("target_symbol") for p in patch_bundle["patches"]
+                                  if p.get("target_symbol")), None)
+            if not target_symbol:
+                target_symbol = (state.issue_contract or {}).get("target_symbol")
+            causality = await evaluate_patch_causality(
+                repo, patch_bundle["patches"], state.acceptance_test,
+                target_symbol=target_symbol,
+                expected_failure=reproduction.get("exception_message"), timeout=120,
+            )
 
         failure_brief = None
         validation_failure = scoped.validation_failure
         mutmut_cmd = ""
         mutmut_timeout = self.settings.mutmut_timeout_seconds
-        pytest_passed = scoped.pytest_passed
+        causality_unestablished = bool(causality and causality.get("causal_effect_supported") is not True)
+        pytest_passed = scoped.pytest_passed and not causality_unestablished
         patch_retry_required = scoped.patch_retry_required
         failure_brief_needed = scoped.failure_brief_needed
 
@@ -85,7 +100,7 @@ class A8MutationValidatorAgent(AgentBase):
         # above its own sentence explaining that nothing had been measured.
         pytest_available = scoped.pytest_available
         correctness_score: float | None
-        if not has_patch or not pytest_available:
+        if not has_patch or not pytest_available or causality_unestablished:
             correctness_score = None
         else:
             correctness_score = 100.0 if pytest_passed else CORRECTNESS_TESTS_FAILED
@@ -143,6 +158,7 @@ class A8MutationValidatorAgent(AgentBase):
             )
 
         result = MutationValidationResult(
+            patch_causality=causality,
             pytest_passed=pytest_passed,
             pytest_available=pytest_available,
             mutation_score=outcome.mutation_score,
@@ -191,6 +207,15 @@ class A8MutationValidatorAgent(AgentBase):
         else:
             state.validation_failure = None
         record_attempt(state, self.settings.max_retries)
+        if causality and causality.get("causal_effect_supported") is not True:
+            reason = causality.get("reason") or "Acceptance test did not depend on the selected repair"
+            state.recovery_decision = {
+                "route": "recovery_stop", "category": "insufficient_evidence", "reason": reason,
+            }
+            state.recovery_blocked_reason = reason
+            state.recovery_attempts[-1]["recovery_decision"] = "recovery_stop"
+            state.recovery_attempts[-1]["failure_category"] = "insufficient_evidence"
+            state.recovery_attempts[-1]["reason"] = reason
         recovery = state.recovery_decision or {}
         if recovery.get("category") == "environment_failure":
             correctness_score = None

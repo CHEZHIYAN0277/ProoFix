@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from backend.models.validation import ValidationFailure
+from backend.services.acceptance_test_integrity import acceptance_test_integrity_error
 from backend.services.issue_test_generation import generated_test_integrity_error, run_with_fresh_bytecode
 from backend.services.reproduction_commands import FULL_SUITE_COMMAND, build_targeted_reproduction_command
 from backend.services.reproduction_parser import extract_failed_nodeids, load_pytest_report
@@ -94,9 +95,13 @@ async def run_scoped_validation(
     baseline_failures: list[str],
     timeout: int = 120,
     generated_test: dict | None = None,
+    acceptance_test: dict | None = None,
 ) -> ScopedValidationOutcome:
     baseline = set(baseline_failures)
     integrity_error = generated_test_integrity_error(repo, generated_test)
+    if integrity_error:
+        return _unverified_generated_test(integrity_error, target_test, baseline_failures)
+    integrity_error = acceptance_test_integrity_error(repo, acceptance_test)
     if integrity_error:
         return _unverified_generated_test(integrity_error, target_test, baseline_failures)
 
@@ -120,6 +125,9 @@ async def run_scoped_validation(
     ]
     runner = run_with_fresh_bytecode if generated_test else run_command
     target_code, target_stdout, target_stderr = await runner(target_args, cwd=repo, timeout=timeout)
+    integrity_error = acceptance_test_integrity_error(repo, acceptance_test)
+    if integrity_error:
+        return _unverified_generated_test(integrity_error, target_test, baseline_failures)
     target_test_passed = target_code == 0
     if generated_test:
         integrity_error = generated_test_integrity_error(repo, generated_test)
@@ -187,6 +195,9 @@ async def run_scoped_validation(
     )
     regression_report = load_pytest_report(regression_report_path)
     integrity_error = generated_test_integrity_error(repo, generated_test)
+    if integrity_error:
+        return _unverified_generated_test(integrity_error, target_test, baseline_failures)
+    integrity_error = acceptance_test_integrity_error(repo, acceptance_test)
     if integrity_error:
         return _unverified_generated_test(integrity_error, target_test, baseline_failures)
     collection_completed = _pytest_collection_completed(

@@ -1,6 +1,7 @@
 """Unit tests for two-phase scoped A8 validation."""
 
 from unittest.mock import AsyncMock, patch
+from backend.services.acceptance_test_integrity import pin_acceptance_test
 
 import pytest
 
@@ -90,6 +91,46 @@ async def test_target_failure_triggers_patch_retry(tmp_path):
     assert outcome.failure_brief_needed is True
     assert outcome.validation_failure is not None
     assert outcome.validation_failure.failing_test == "tests/test_auth.py::test_expired_token_rejected"
+
+
+@pytest.mark.asyncio
+async def test_changed_acceptance_test_stops_before_pytest(tmp_path):
+    path = tmp_path / "tests" / "test_issue.py"
+    path.parent.mkdir()
+    path.write_text("def test_issue():\n    assert False\n", encoding="utf-8")
+    pinned = pin_acceptance_test(tmp_path, "tests/test_issue.py::test_issue")
+    path.write_text("def test_issue():\n    assert True\n", encoding="utf-8")
+    with patch("backend.services.scoped_validation.run_command", new_callable=AsyncMock) as runner:
+        outcome = await run_scoped_validation(
+            tmp_path, "tampered", target_test=pinned["nodeid"],
+            baseline_failures=[], acceptance_test=pinned,
+        )
+    runner.assert_not_awaited()
+    assert outcome.pytest_available is False
+    assert outcome.target_test_passed is None
+    assert "changed" in outcome.validation_failure.assertion_message
+
+
+@pytest.mark.asyncio
+async def test_acceptance_test_changed_during_pytest_cannot_pass(tmp_path):
+    path = tmp_path / "tests" / "test_issue.py"
+    path.parent.mkdir()
+    path.write_text("def test_issue():\n    assert False\n", encoding="utf-8")
+    pinned = pin_acceptance_test(tmp_path, "tests/test_issue.py::test_issue")
+
+    async def fake_run(*args, **kwargs):
+        path.write_text("def test_issue():\n    assert True\n", encoding="utf-8")
+        return 0, "1 passed", ""
+
+    with patch("backend.services.scoped_validation.run_command", AsyncMock(side_effect=fake_run)) as runner:
+        outcome = await run_scoped_validation(
+            tmp_path, "tampered-midrun", target_test=pinned["nodeid"],
+            baseline_failures=[], acceptance_test=pinned,
+        )
+    runner.assert_awaited_once()
+    assert outcome.pytest_available is False
+    assert outcome.target_test_passed is None
+    assert "changed" in outcome.validation_failure.assertion_message
 
 
 @pytest.mark.asyncio

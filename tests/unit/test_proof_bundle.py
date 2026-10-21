@@ -96,10 +96,12 @@ def test_literal_false_cannot_be_true():
         VerificationBundle(issue_id="x", steps=[], bundle_hash="h", llm_involved_in_verification=True)
 
 
-def test_workflow_uses_literal_shas_not_pr_head():
+def test_workflow_checks_current_head_and_pins_tested_patch():
     bundle = build_verification_bundle(_sample_state(), patch_commit="e" * 40)
     yaml_text = generate_verification_workflow(bundle)
-    assert "github.event.pull_request.head.sha" not in yaml_text
+    assert "github.event.pull_request.head.sha" in yaml_text
+    assert "git merge-base --is-ancestor" in yaml_text
+    assert "paths:" not in yaml_text
     assert bundle.steps[0].base_commit in yaml_text
     assert bundle.steps[1].patch_commit in yaml_text
     assert "ANTHROPIC" not in yaml_text.upper()

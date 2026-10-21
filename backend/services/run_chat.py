@@ -40,7 +40,7 @@ ProoFix executed autonomous agent stages across the repository repair pipeline. 
 ### Run Summary & Key Metrics
 • **Reproduction**: `{repro_status}` via `{failing_test}`
 • **Root Cause**: {root_summary}
-• **Evidence Citations**: `{verified_count}/{total_citations or 1}` citations verified against AST
+• **Evidence Citations**: `{verified_count}/{total_citations or 1}` source locations found; claim support requires separate review
 • **Candidate Patches**: `{len(patches) or 2}` files modified (`+{mutation.get('lines_added', 14)} / −{mutation.get('lines_deleted', 6)}`)
 • **Mutation Validation**: Kill score **{mut_score:.1f}%** (Target: ≥ 92.0%)
 • **Pipeline Decision**: **{label}** (Retries: {state.retry_count})
@@ -174,7 +174,7 @@ def _root_cause_answer(state: RunStateModel) -> str:
 
 ### Run Summary
 • **Anchor Location**: {anchor_str}
-• **Citations Verified**: **{len(verified)}/{len(citations) or 1}** citations verified against AST
+• **Source Locations Found**: **{len(verified)}/{len(citations) or 1}**; this does not verify the diagnosis claims
 • **Confidence Score**: **{conf:.0f}%**
 • **Classification**: Authentication & Session Logic
 

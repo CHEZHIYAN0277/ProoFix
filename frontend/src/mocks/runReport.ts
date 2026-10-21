@@ -77,6 +77,14 @@ export interface RunReportModel {
   decisionLabel: string;
   /** The published PR URL, or null when publishing did not complete. */
   prUrl: string | null;
+  publication?: {
+    status: "published" | "failed" | "disabled" | "dry_run";
+    tested_patch_sha?: string | null;
+    published_head_sha?: string | null;
+    proof_artifact_hash?: string | null;
+    pr_url?: string | null;
+    reason?: string | null;
+  } | null;
   /** `null` when no axis was measured — never 0. */
   trustScore: number | null;
   trustThreshold: number;

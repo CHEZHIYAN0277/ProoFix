@@ -146,12 +146,20 @@ def write_proof_bundle(repo_path: str | Path, bundle: VerificationBundle) -> Pat
     root = Path(repo_path)
     out_dir = root / ".proof-of-fix"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{bundle.issue_id}.json"
+    out_path = out_dir / f"{sanitize_workflow_id(bundle.issue_id)}.json"
     out_path.write_text(
         json.dumps(bundle.model_dump(mode="json"), indent=2, default=str),
         encoding="utf-8",
     )
     return out_path
+
+
+def serialize_verification_bundle(bundle: VerificationBundle) -> str:
+    return json.dumps(bundle.model_dump(mode="json"), indent=2, default=str)
+
+
+def proof_artifact_hash(bundle: VerificationBundle) -> str:
+    return hashlib.sha256(serialize_verification_bundle(bundle).encode("utf-8")).hexdigest()
 
 
 def sanitize_workflow_id(issue_id: str) -> str:
@@ -164,8 +172,11 @@ def _yaml_shell(cmd: str) -> str:
 
 
 def generate_verification_workflow(bundle: VerificationBundle) -> str:
-    """Generate GitHub Actions YAML using literal SHAs from the bundle JSON only."""
+    """Verify the current PR head contains exactly the tested code and proof."""
     workflow_id = sanitize_workflow_id(bundle.issue_id)
+    proof_path = proof_bundle_relative_path(bundle)
+    workflow_path = workflow_relative_path(bundle)
+    artifact_hash = proof_artifact_hash(bundle)
     before = next(s for s in bundle.steps if s.name == "reproduction_before")
     after = next(s for s in bundle.steps if s.name == "reproduction_after")
     mutation = next(s for s in bundle.steps if s.name == "mutation_test")
@@ -184,10 +195,7 @@ def generate_verification_workflow(bundle: VerificationBundle) -> str:
 
 on:
   pull_request:
-    types: [opened, synchronize]
-    paths:
-      - '.proof-of-fix/*.json'
-      - '.github/workflows/verify-{workflow_id}.yml'
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -202,6 +210,22 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{{{ github.event.pull_request.head.sha }}}}
+
+      - name: Verify current head and proof identity
+        env:
+          PR_HEAD: ${{{{ github.event.pull_request.head.sha }}}}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(sha256sum '{proof_path}' | cut -d' ' -f1)" = '{artifact_hash}'
+          git cat-file -e '{after.patch_commit}^{{commit}}'
+          git merge-base --is-ancestor '{after.patch_commit}' "$PR_HEAD"
+          while IFS= read -r changed; do
+            case "$changed" in
+              '{proof_path}'|'{workflow_path}') ;;
+              *) echo "Source or test changed after tested commit: $changed"; exit 1 ;;
+            esac
+          done < <(git diff --name-only '{after.patch_commit}' "$PR_HEAD")
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -265,7 +289,7 @@ jobs:
               '',
               'Bundle hash: `{bundle.bundle_hash}`',
               '',
-              'SHAs pinned from `.proof-of-fix/{bundle.issue_id}.json` — not PR head SHA.',
+              'Tested code SHA is an ancestor of the current PR head; source and tests are unchanged since that SHA.',
             ].join('\\n');
             github.rest.issues.createComment({{
               issue_number: context.issue.number,
@@ -277,7 +301,7 @@ jobs:
 
 
 def proof_bundle_relative_path(bundle: VerificationBundle) -> str:
-    return f".proof-of-fix/{bundle.issue_id}.json"
+    return f".proof-of-fix/{sanitize_workflow_id(bundle.issue_id)}.json"
 
 
 def workflow_relative_path(bundle: VerificationBundle) -> str:

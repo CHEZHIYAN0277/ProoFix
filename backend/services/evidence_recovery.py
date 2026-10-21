@@ -46,6 +46,7 @@ def contract_hash(state: RunStateModel) -> str:
     pinned = {
         "issue_contract": state.issue_contract,
         "test": {k: test.get(k) for k in ("content", "path", "nodeid", "sha256")},
+        "acceptance_test": state.acceptance_test,
     }
     return hashlib.sha256(json.dumps(pinned, sort_keys=True, default=str).encode()).hexdigest()
 

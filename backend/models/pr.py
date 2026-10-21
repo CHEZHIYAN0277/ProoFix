@@ -42,6 +42,16 @@ class PRRoutingDecision(BaseModel):
     description_what: str = ""
     review_note: str | None = None
     phantom_changes_detected: bool = False
+    publication: dict | None = None
+
+
+class PublicationResult(BaseModel):
+    status: Literal["published", "failed", "disabled", "dry_run"]
+    tested_patch_sha: str | None = None
+    published_head_sha: str | None = None
+    proof_artifact_hash: str | None = None
+    pr_url: str | None = None
+    reason: str | None = None
 
 
 class GateCheck(BaseModel):

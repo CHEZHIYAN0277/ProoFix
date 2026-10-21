@@ -6,7 +6,7 @@ from backend.agents.a10_routing import (
     route_pr_decision,
 )
 from backend.agents.base import AgentBase
-from backend.models.pr import AxisScores, PRRoutingDecision
+from backend.models.pr import AxisScores, PRRoutingDecision, PublicationResult
 from backend.services.github_pr import GitHubPRService
 from backend.services.mci_verifier import generate_description_from_diff, verify_mci
 from backend.services.proof_bundle import build_verification_bundle
@@ -65,13 +65,7 @@ class A10MCIScorerAgent(AgentBase):
             if p.get("file") and p.get("patched") is not None
         }
 
-        preliminary_bundle = build_verification_bundle(state, patch_commit=state.base_commit_sha or "")
-        body = github.format_pr_body_with_proof(
-            preliminary_bundle,
-            description_why,
-            description_what,
-            review_section,
-        )
+        preliminary_bundle = build_verification_bundle(state)
 
         test_integrity_error = generated_test_integrity_error(
             Path(state.repo_clone_path or state.repo_path), state.generated_test,
@@ -86,25 +80,56 @@ class A10MCIScorerAgent(AgentBase):
             pr_type = "draft"
             review_note = (f"{test_integrity_error}. No PR was created." if test_integrity_error else
                            "No patch generated for the selected issue. No PR was created.")
-            pr_url, final_bundle = None, preliminary_bundle
+            publication = PublicationResult(
+                status="disabled", reason=review_note,
+            )
+            final_bundle = preliminary_bundle
         else:
             if state.generated_test and state.generated_test.get("status") == "generated":
                 patch_files[state.generated_test["path"]] = state.generated_test["content"]
-            pr_url, final_bundle = github.publish_fix_with_proof(
-                repo_path=state.repo_clone_path or state.repo_path,
-                branch=branch,
-                patch_files=patch_files,
-                bundle=preliminary_bundle,
-                commit_message=title,
-                title=title,
-                body=body,
-                draft=(pr_type == "draft"),
+            try:
+                raw_result, final_bundle = github.publish_fix_with_proof(
+                    repo_path=state.repo_clone_path or state.repo_path,
+                    branch=branch,
+                    patch_files=patch_files,
+                    bundle=preliminary_bundle,
+                    commit_message=title,
+                    title=title,
+                    draft=(pr_type == "draft"),
+                    why_section=description_why,
+                    what_section=description_what,
+                    review_section=review_section,
+                    expected_source_hashes=(mutation.get("patch_causality") or {}).get("source_hashes"),
+                )
+                publication = raw_result if isinstance(raw_result, PublicationResult) else PublicationResult(
+                    status="failed", reason="Publisher returned no structured publication result",
+                )
+            except Exception as exc:
+                publication = PublicationResult(
+                    status="failed", reason=f"GitHub publication failed ({type(exc).__name__})",
+                )
+                final_bundle = preliminary_bundle
+
+        if publication.status == "published" and not all((
+            publication.pr_url, publication.tested_patch_sha,
+            publication.published_head_sha, publication.proof_artifact_hash,
+        )):
+            publication = PublicationResult(
+                status="failed", tested_patch_sha=publication.tested_patch_sha,
+                published_head_sha=publication.published_head_sha,
+                proof_artifact_hash=publication.proof_artifact_hash,
+                reason="Publisher did not return a complete verified publication identity",
             )
 
-        if final_bundle.steps and final_bundle.steps[0].patch_commit != preliminary_bundle.steps[0].patch_commit:
-            body = github.format_pr_body_with_proof(
-                final_bundle, description_why, description_what, review_section
-            )
+        if publication.status == "failed":
+            review_note = " ".join(filter(None, [review_note, publication.reason,
+                                                  "Repair evidence is retained but unpublished."]))
+        elif publication.status in {"disabled", "dry_run"} and not (no_targeted_patch or test_integrity_error):
+            review_note = " ".join(filter(None, [review_note, publication.reason,
+                                                  "No GitHub PR was published."]))
+
+        pr_url = publication.pr_url if publication.status == "published" else None
+        state.publication_result = publication.model_dump(mode="json")
 
         bundle_dict = final_bundle.model_dump(mode="json")
         state.proof_bundle = bundle_dict
@@ -118,6 +143,7 @@ class A10MCIScorerAgent(AgentBase):
             description_what=description_what,
             review_note=review_note,
             phantom_changes_detected=bool(phantoms),
+            publication=state.publication_result,
         )
         decision_dict = decision.model_dump(mode="json")
         state.pr_decision = decision_dict
@@ -133,7 +159,7 @@ class A10MCIScorerAgent(AgentBase):
         await self.emit_status(
             state,
             "completed",
-            review_note if no_targeted_patch or test_integrity_error else f"PR routed as {pr_type}",
+            review_note or f"PR routed as {pr_type}",
             completed_payload.model_dump(mode="json"),
         )
         return state

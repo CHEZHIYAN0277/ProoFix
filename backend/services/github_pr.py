@@ -1,11 +1,15 @@
+import hashlib
 from pathlib import Path
 
 from backend.config import Settings, get_settings
+from backend.models.pr import PublicationResult
 from backend.models.proof import VerificationBundle
-from backend.services.git_service import get_head_sha
 from backend.services.proof_bundle import (
+    compute_bundle_hash,
     generate_verification_workflow,
+    proof_artifact_hash,
     proof_bundle_relative_path,
+    serialize_verification_bundle,
     workflow_relative_path,
 )
 
@@ -20,6 +24,9 @@ class GitHubPRService:
         why_section: str,
         what_section: str,
         review_section: str = "",
+        *,
+        published_head_sha: str | None = None,
+        artifact_hash: str | None = None,
     ) -> str:
         before = next(s for s in bundle.steps if s.name == "reproduction_before")
         after = next(s for s in bundle.steps if s.name == "reproduction_after")
@@ -50,6 +57,9 @@ class GitHubPRService:
             f"```bash\n{after.command}\n```\n\n"
             "Automated verification: see the Checks tab — runs on GitHub's runners, zero LLM calls.\n\n"
             f"Proof bundle hash: `{bundle.bundle_hash}`\n\n"
+            f"Tested patch SHA: `{after.patch_commit or 'unavailable'}`\n\n"
+            f"Proof artifact SHA-256: `{artifact_hash or 'unavailable'}`\n\n"
+            f"Published head SHA: `{published_head_sha or 'unavailable'}`\n\n"
             "---\n\n"
             f"## Why\n{why_section}\n\n"
             f"## What Changed\n{what_section}\n"
@@ -93,74 +103,128 @@ class GitHubPRService:
         bundle: VerificationBundle,
         commit_message: str,
         title: str,
-        body: str,
+        body: str = "",
         draft: bool = False,
-    ) -> tuple[str | None, VerificationBundle]:
-        """
-        Commit patches, amend with proof bundle + workflow containing final patch SHA.
-        Returns (pr_url, final_bundle).
-        """
-        if self.settings.github_dry_run or not self.settings.github_token:
-            workflow_yaml = generate_verification_workflow(bundle)
-            extra = {
-                proof_bundle_relative_path(bundle): _bundle_json(bundle),
-                workflow_relative_path(bundle): workflow_yaml,
-            }
-            url = self.publish_fix(
-                repo_path, branch, patch_files, commit_message, title, body, draft, extra
-            )
-            return url, bundle
+        why_section: str = "",
+        what_section: str = "",
+        review_section: str = "",
+        expected_source_hashes: dict | None = None,
+    ) -> tuple[PublicationResult, VerificationBundle]:
+        """Publish a tested-code commit followed by a separate proof-only commit."""
+        if self.settings.github_dry_run:
+            return PublicationResult(status="dry_run", reason="GitHub publication was simulated"), bundle
+        if not self.settings.github_token:
+            return PublicationResult(status="disabled", reason="GitHub publication is not configured"), bundle
+        if not patch_files:
+            return PublicationResult(status="disabled", reason="No repair files to publish"), bundle
 
+        stage = "prepare"
+        tested_sha: str | None = None
+        published_sha: str | None = None
+        artifact_hash: str | None = None
+        final_bundle = bundle.model_copy(deep=True)
         try:
             from git import Repo
 
             repo = Repo(repo_path)
             self._checkout_branch(repo, branch)
             root = Path(repo_path)
-
+            stage = "commit_tested_code"
+            repo.git.reset()
+            dirty = set(repo.git.diff("--name-only").splitlines())
+            untracked_relevant = {
+                path for path in repo.untracked_files
+                if not path.startswith((".pytest_cache/", ".mypy_cache/", ".ruff_cache/"))
+                and "/__pycache__/" not in f"/{path}"
+            }
+            if (dirty | untracked_relevant) - patch_files.keys():
+                raise ValueError("Validated checkout has unrecorded source changes")
             for path, content in patch_files.items():
-                p = root / path
+                p = (root / path).resolve()
+                if not p.is_relative_to(root.resolve()) or not p.is_file():
+                    raise ValueError("Patch path is absent or outside the repository")
+                if p.read_text(encoding="utf-8") != content:
+                    raise ValueError("Validated checkout differs from patch payload")
+                recorded = (expected_source_hashes or {}).get(path, {}).get("patched")
+                if recorded and hashlib.sha256(content.encode()).hexdigest() != recorded:
+                    raise ValueError("Patch payload differs from A8 validated source hash")
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(content, encoding="utf-8")
                 repo.index.add([path])
+            if not repo.index.diff("HEAD"):
+                raise ValueError("No tested code change is available to commit")
+            repo.index.commit(commit_message)
+            tested_sha = repo.head.commit.hexsha
+            base_sha = final_bundle.steps[0].base_commit if final_bundle.steps else ""
+            if not base_sha:
+                raise ValueError("Proof has no base commit")
+            repo.git.cat_file("-e", f"{base_sha}^{{commit}}")
+            repo.git.merge_base("--is-ancestor", base_sha, tested_sha)
+            for path, content in patch_files.items():
+                if (repo.head.commit.tree / path).data_stream.read() != content.encode("utf-8"):
+                    raise ValueError("Tested commit does not contain the validated patch payload")
 
-            if repo.is_dirty(untracked_files=True):
-                repo.index.commit(commit_message)
+            for step in final_bundle.steps:
+                step.patch_commit = tested_sha
+            final_bundle.bundle_hash = compute_bundle_hash(final_bundle.steps)
+            artifact_hash = proof_artifact_hash(final_bundle)
 
-            patch_sha = get_head_sha(root)
-            for step in bundle.steps:
-                step.patch_commit = patch_sha
-            from backend.services.proof_bundle import compute_bundle_hash
-
-            bundle.bundle_hash = compute_bundle_hash(bundle.steps)
-
-            workflow_yaml = generate_verification_workflow(bundle)
-            proof_path = proof_bundle_relative_path(bundle)
-            workflow_path = workflow_relative_path(bundle)
+            stage = "commit_proof"
+            workflow_yaml = generate_verification_workflow(final_bundle)
+            proof_path = proof_bundle_relative_path(final_bundle)
+            workflow_path = workflow_relative_path(final_bundle)
 
             proof_abs = root / proof_path
             proof_abs.parent.mkdir(parents=True, exist_ok=True)
-            proof_abs.write_text(_bundle_json(bundle), encoding="utf-8")
+            proof_abs.write_text(serialize_verification_bundle(final_bundle), encoding="utf-8")
 
             workflow_abs = root / workflow_path
             workflow_abs.parent.mkdir(parents=True, exist_ok=True)
             workflow_abs.write_text(workflow_yaml, encoding="utf-8")
 
             repo.index.add([proof_path, workflow_path])
-            # GitPython's IndexFile.commit does not accept an ``amend``
-            # keyword.  Calling it that way raised TypeError inside this
-            # broad publishing guard, which silently dropped the branch and
-            # returned ``pr_url=None`` after all validation gates had passed.
-            # Use git's amend operation explicitly so the proof files remain
-            # part of the patch commit that the PR verifies.
-            repo.git.commit("--amend", "--no-edit")
+            repo.index.commit("proof: pin tested patch and verification workflow")
+            candidate_head_sha = repo.head.commit.hexsha
+            if repo.head.commit.parents[0].hexsha != tested_sha:
+                raise ValueError("Proof commit replaced the tested code commit")
+            if proof_artifact_hash(final_bundle) != artifact_hash:
+                raise ValueError("Proof snapshot changed during publication")
+
+            stage = "push"
             origin = repo.remote(name="origin")
             origin.push(refspec=f"{branch}:{branch}")
+            self._verify_remote_branch(repo, branch, tested_sha, candidate_head_sha)
+            published_sha = candidate_head_sha
 
-            url = self.create_pr(title=title, body=body, branch=branch, draft=draft)
-            return url, bundle
-        except Exception:
-            return None, bundle
+            stage = "create_pr"
+            final_body = self.format_pr_body_with_proof(
+                final_bundle, why_section, what_section, review_section,
+                published_head_sha=published_sha, artifact_hash=artifact_hash,
+            )
+            if tested_sha not in final_body or artifact_hash not in final_body or published_sha not in final_body:
+                raise ValueError("PR body disagrees with proof snapshot")
+            url = self.create_pr(title=title, body=final_body, branch=branch, draft=draft)
+            if not url:
+                raise ValueError("PR operation returned no URL")
+            self._verify_remote_branch(repo, branch, tested_sha, published_sha)
+            return PublicationResult(
+                status="published", tested_patch_sha=tested_sha,
+                published_head_sha=published_sha, proof_artifact_hash=artifact_hash,
+                pr_url=url,
+            ), final_bundle
+        except Exception as exc:
+            return PublicationResult(
+                status="failed", tested_patch_sha=tested_sha,
+                published_head_sha=published_sha, proof_artifact_hash=artifact_hash,
+                reason=f"GitHub {stage} failed ({type(exc).__name__})",
+            ), final_bundle
+
+    @staticmethod
+    def _verify_remote_branch(repo, branch: str, tested_sha: str, published_sha: str) -> None:
+        remote = repo.git.ls_remote("origin", f"refs/heads/{branch}")
+        remote_sha = remote.split()[0] if remote else None
+        if remote_sha != published_sha or repo.head.commit.hexsha != published_sha:
+            raise ValueError("Remote branch head differs from published proof head")
+        repo.git.merge_base("--is-ancestor", tested_sha, published_sha)
 
     def create_pr(
         self,
@@ -188,6 +252,11 @@ class GitHubPRService:
 
         g = Github(self.settings.github_token)
         repo = g.get_repo(f"{owner}/{name}")
+        existing = list(repo.get_pulls(state="open", head=f"{owner}:{branch}", base="main"))
+        if existing:
+            pr = existing[0]
+            pr.edit(body=body)
+            return pr.html_url
         pr = repo.create_pull(
             title=title,
             body=body,
@@ -244,6 +313,4 @@ class GitHubPRService:
 
 
 def _bundle_json(bundle: VerificationBundle) -> str:
-    import json
-
-    return json.dumps(bundle.model_dump(mode="json"), indent=2, default=str)
+    return serialize_verification_bundle(bundle)

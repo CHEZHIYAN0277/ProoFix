@@ -34,6 +34,7 @@ from backend.services.runtime_patch_prompt import (
     COMPLETE_FILE_RETRY_INSTRUCTION,
     build_retry_prompt_section,
     build_runtime_patch_prompt,
+    changed_python_symbols,
     extract_relevant_code,
     has_semantic_diff,
     uses_runtime_prompt,
@@ -156,7 +157,10 @@ class A7CodeGenerationAgent(AgentBase):
                     )
                     continue
 
-                ok, integrity_reason = validate_patch_integrity(original, llm_output.patched_content)
+                ok, integrity_reason = validate_patch_integrity(
+                    original, llm_output.patched_content, file=plan.file,
+                    target_symbol=getattr(plan, "target_function", None),
+                )
                 if not ok:
                     plan_metrics["retry_reason"] = integrity_reason
                     plan_metrics["semantic_diff"] = False
@@ -184,6 +188,9 @@ class A7CodeGenerationAgent(AgentBase):
                         original=original,
                         patched=llm_output.patched_content,
                         method="ast_validated_write",
+                        target_symbol=getattr(plan, "target_function", None),
+                        changed_symbols=sorted(changed_python_symbols(original, llm_output.patched_content))
+                        if plan.file.endswith(".py") else [],
                     )
                 )
                 contracts.append(
@@ -192,6 +199,26 @@ class A7CodeGenerationAgent(AgentBase):
                         location=llm_output.contract_location or plan.file,
                     )
                 )
+
+            planned_files = {plan.file for plan in plans}
+            required_files = {
+                file_path for node in fix_dag.get("nodes") or []
+                for file_path in node.get("files") or [] if file_path in planned_files
+            }
+            if state.issue_contract:
+                required_files.update(planned_files)
+            patched_files = {patch.file for patch in patches}
+            missing = sorted(required_files - patched_files)
+            if not patches or missing:
+                self._rollback(written)
+                state.patch_bundle = None
+                reason = (
+                    f"Required repair plan files have no substantive patch: {', '.join(missing)}"
+                    if missing else "No substantive patch was generated"
+                )
+                state.recovery_blocked_reason = reason
+                await self.emit_status(state, "failed", reason)
+                return state
 
             issue_id = (fix_dag.get("execution_order") or ["fix-0"])[0]
             diff_text = generate_diff_from_patches([p.model_dump() for p in patches])
