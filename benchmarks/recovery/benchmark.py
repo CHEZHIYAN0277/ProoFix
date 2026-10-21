@@ -98,7 +98,9 @@ async def run_case(case: str) -> dict:
                 self.store = store
                 self.a8 = A8MutationValidatorAgent(store, settings)
 
-                async def unavailable_mutation(_repo, _bundle):
+                async def unavailable_mutation(
+                    _repo, _bundle, *, target_test=None, baseline_failures=None,
+                ):
                     return MutationOutcome(
                         status="unavailable", unavailable_reason="Not run in routing benchmark"
                     ), ""

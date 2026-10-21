@@ -31,7 +31,11 @@ class A10MCIScorerAgent(AgentBase):
         diff_text = patch_bundle.get("diff_text", "")
         description_what = generate_description_from_diff(diff_text)
 
-        fidelity_ok, phantoms = verify_mci(description_why + " " + description_what, diff_text)
+        # The "why" section describes the pre-existing defect and can cite a
+        # failing test or caller that the patch need not change. Phantom-change
+        # detection applies to the "what changed" section only. A4's separate
+        # claim-support gate evaluates whether the diagnosis itself is proven.
+        fidelity_ok, phantoms = verify_mci(description_what, diff_text)
 
         # No `0.0` defaults. An agent that never ran leaves its result empty,
         # and `.get(key, 0.0)` turned that absence into the worst possible

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, Github, Info, Loader2, AlertCircle } from "lucide-react";
 import { isLive, parseGithubUrl, validateRepository } from "@/lib/runService";
-import type { IssueInput } from "@/lib/runService";
 import type { RepoMetadata } from "@/mocks";
 
 const SAMPLE_REPOSITORIES = {
@@ -12,34 +11,8 @@ const SAMPLE_REPOSITORIES = {
   "Demo-vln": "https://github.com/hari3615/Demo-vln.git",
 } as const;
 
-function validRelativePythonPath(path: string): boolean {
-  return (
-    /^[A-Za-z0-9_./-]+\.py$/.test(path) &&
-    !path.startsWith("/") &&
-    !path.split("/").includes("..") &&
-    !path.split("/").some((part) => part.startsWith("-"))
-  );
-}
-
-function validTestNodeId(value: string): boolean {
-  const parts = value.split("::");
-  return (
-    parts.length >= 2 &&
-    validRelativePythonPath(parts[0]) &&
-    parts.slice(1).every((part) => /^[A-Za-z0-9_./[\],-]+$/.test(part))
-  );
-}
-
-export function NewRunScreen({
-  onAnalyze,
-}: {
-  onAnalyze: (url: string, issue?: IssueInput) => void;
-}) {
+export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }) {
   const [url, setUrl] = useState("");
-  const [issueDescription, setIssueDescription] = useState("");
-  const [targetTest, setTargetTest] = useState("");
-  const [expectedBehavior, setExpectedBehavior] = useState("");
-  const [targetFile, setTargetFile] = useState("");
   const [meta, setMeta] = useState<RepoMetadata | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,18 +25,7 @@ export function NewRunScreen({
   );
   // Against a live backend a local repository path (e.g. `vulnapi`) is a valid
   // target too, so launching is not gated on a parseable GitHub URL.
-  const issueRequested = !!(
-    issueDescription.trim() ||
-    targetTest.trim() ||
-    expectedBehavior.trim() ||
-    targetFile.trim()
-  );
-  const issueReady =
-    !issueRequested ||
-    (!!issueDescription.trim() &&
-      (targetTest.trim() ? validTestNodeId(targetTest.trim()) : !!expectedBehavior.trim()) &&
-      (!targetFile.trim() || validRelativePythonPath(targetFile.trim())));
-  const canSubmit = (!!parsed || (isLive && url.trim().length > 0)) && issueReady;
+  const canSubmit = !!parsed || (isLive && url.trim().length > 0);
 
   useEffect(() => {
     setError(null);
@@ -102,15 +64,7 @@ export function NewRunScreen({
     e.preventDefault();
     if (!canSubmit || launching) return;
     setLaunching(true);
-    const issue = issueRequested
-      ? {
-          description: issueDescription.trim(),
-          targetTest: targetTest.trim(),
-          expectedBehavior: expectedBehavior.trim(),
-          targetFile: targetFile.trim(),
-        }
-      : undefined;
-    setTimeout(() => onAnalyze(url.trim(), issue), 450);
+    setTimeout(() => onAnalyze(url.trim()), 450);
   };
 
   const canLaunch = canSubmit && !launching;
@@ -196,83 +150,6 @@ export function NewRunScreen({
 
             {/* Repo preview */}
             {meta && <RepoPreview meta={meta} />}
-
-            <div className="mt-6 space-y-3 text-left">
-              <div>
-                <label htmlFor="issue-description" className="text-sm font-medium text-ink">
-                  Reported issue <span className="font-normal text-ink-soft">(optional)</span>
-                </label>
-                <textarea
-                  id="issue-description"
-                  value={issueDescription}
-                  onChange={(e) => setIssueDescription(e.target.value)}
-                  rows={2}
-                  maxLength={4000}
-                  placeholder="Describe the behavior that needs fixing"
-                  className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-primary/50"
-                  disabled={launching}
-                />
-              </div>
-              <div>
-                <label htmlFor="target-test" className="text-sm font-medium text-ink">
-                  Failing pytest test <span className="font-normal text-ink-soft">(optional)</span>
-                </label>
-                <input
-                  id="target-test"
-                  type="text"
-                  value={targetTest}
-                  onChange={(e) => setTargetTest(e.target.value)}
-                  maxLength={500}
-                  placeholder="tests/test_api.py::test_reported_bug"
-                  className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 font-mono text-sm text-ink outline-none focus:border-primary/50"
-                  disabled={launching}
-                />
-                <p className="mt-1 text-xs text-ink-soft">
-                  No test yet? Leave this blank and describe the expected behavior. ProoFix will
-                  attempt to generate a regression test before making a repair.
-                </p>
-              </div>
-              <div>
-                <label htmlFor="expected-behavior" className="text-sm font-medium text-ink">
-                  Expected behavior{" "}
-                  <span className="font-normal text-ink-soft">
-                    (required when no test is supplied)
-                  </span>
-                </label>
-                <input
-                  id="expected-behavior"
-                  type="text"
-                  value={expectedBehavior}
-                  onChange={(e) => setExpectedBehavior(e.target.value)}
-                  maxLength={2000}
-                  placeholder="What should happen after the fix?"
-                  className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-primary/50"
-                  disabled={launching}
-                />
-              </div>
-              <div>
-                <label htmlFor="target-file" className="text-sm font-medium text-ink">
-                  Suspected source file{" "}
-                  <span className="font-normal text-ink-soft">(optional)</span>
-                </label>
-                <input
-                  id="target-file"
-                  type="text"
-                  value={targetFile}
-                  onChange={(e) => setTargetFile(e.target.value)}
-                  maxLength={500}
-                  placeholder="app/services.py"
-                  className="mt-2 w-full rounded-xl border border-border bg-surface px-4 py-3 font-mono text-sm text-ink outline-none focus:border-primary/50"
-                  disabled={launching}
-                />
-              </div>
-              {issueRequested && !issueReady && (
-                <p className="text-xs text-status-failed">
-                  Describe the issue and provide either a relative pytest test ID or the expected
-                  behavior. The optional source file must be a relative Python path.
-                </p>
-              )}
-            </div>
 
             {/* Launch button */}
             <button

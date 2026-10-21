@@ -175,6 +175,24 @@ def test_unparseable_output_is_unavailable():
     assert "no parseable" in outcome.unavailable_reason
 
 
+def test_mutmut_collection_error_reports_missing_sibling_module():
+    outcome = parse_mutation_output(
+        run_exit_code=1,
+        run_stdout=(
+            "ModuleNotFoundError: No module named 'shopcore.inventory'\n"
+            "failed to collect stats. runner returned 1\n"
+        ),
+        results_exit_code=0,
+        results_stdout="    shopcore.auth.x_is_session_active__mutmut_1: not checked\n",
+    )
+    assert outcome.status == "unavailable"
+    assert outcome.mutation_score is None
+    assert outcome.unavailable_reason == (
+        "mutmut test collection failed before mutation testing "
+        "(missing module shopcore.inventory)"
+    )
+
+
 def test_prefers_per_mutant_listing_over_summary():
     """The listing is authoritative; the summary is only a fallback."""
     outcome = parse_mutation_output(

@@ -110,7 +110,10 @@ class A8MutationValidatorAgent(AgentBase):
             # produced nothing, and that reason is worth publishing. Only the
             # score assignments below are gated on `has_patch` — the status
             # contract is unchanged.
-            outcome, mutmut_cmd = await self._run_mutmut(repo, patch_bundle)
+            outcome, mutmut_cmd = await self._run_mutmut(
+                repo, patch_bundle, target_test=target_test,
+                baseline_failures=baseline_failures,
+            )
 
             if outcome.mutant_survived:
                 correctness_score = CORRECTNESS_MUTANT_SURVIVED
@@ -268,8 +271,11 @@ class A8MutationValidatorAgent(AgentBase):
         return state
 
     @staticmethod
-    def _configure_mutmut_paths(repo: Path, patch_file: str) -> None:
-        """Point mutmut at the patched file through `setup.cfg`.
+    def _configure_mutmut_paths(
+        repo: Path, patch_file: str, target_test: str | None = None,
+        baseline_failures: list[str] | None = None,
+    ) -> None:
+        """Copy the target's import root, but mutate only the patched file.
 
         Both keys are written because both majors are permitted by the project's
         dependency range: mutmut 2 reads `paths_to_mutate`, mutmut 3 reads
@@ -303,18 +309,36 @@ class A8MutationValidatorAgent(AgentBase):
                 pass
 
         config_path = repo / "setup.cfg"
-        parser = ConfigParser()
+        parser = ConfigParser(interpolation=None)
         if config_path.is_file():
             try:
                 parser.read(config_path)
             except Exception:  # noqa: BLE001 — a malformed setup.cfg is the
                 # repository's problem, not a reason to skip mutation testing.
-                parser = ConfigParser()
+                parser = ConfigParser(interpolation=None)
 
         if not parser.has_section("mutmut"):
             parser.add_section("mutmut")
-        parser.set("mutmut", "source_paths", patch_file)
+        # mutmut 3 copies only source_paths into its temporary test directory.
+        # A file-level source path omits sibling modules, so unrelated tests
+        # fail to import before any mutant is evaluated. Copy the top-level
+        # package/source root and constrain mutation separately.
+        source_root = patch_file.split("/", 1)[0] if "/" in patch_file else patch_file
+        parser.set("mutmut", "source_paths", source_root)
         parser.set("mutmut", "paths_to_mutate", patch_file)
+        parser.set("mutmut", "only_mutate", patch_file)
+        # A8 has already checked the full suite against the pre-patch failure
+        # baseline. Retain every passing test for mutation and deselect only
+        # those known failures. Never exclude the repaired acceptance test.
+        deselected = sorted({
+            nodeid for nodeid in (baseline_failures or [])
+            if nodeid != target_test and "\n" not in nodeid and "\r" not in nodeid
+        })
+        if deselected:
+            parser.set(
+                "mutmut", "pytest_add_cli_args_test_selection",
+                "\n" + "\n".join(f"--deselect={nodeid}" for nodeid in deselected),
+            )
 
         try:
             with config_path.open("w", encoding="utf-8") as handle:
@@ -324,7 +348,10 @@ class A8MutationValidatorAgent(AgentBase):
             # `unavailable` rather than a substituted score.
             pass
 
-    async def _run_mutmut(self, repo: Path, patch_bundle: dict) -> tuple[MutationOutcome, str]:
+    async def _run_mutmut(
+        self, repo: Path, patch_bundle: dict, *, target_test: str | None = None,
+        baseline_failures: list[str] | None = None,
+    ) -> tuple[MutationOutcome, str]:
         """Run mutmut and parse its real output. Never returns a substituted score."""
         patches = patch_bundle.get("patches", [])
         if not patches:
@@ -358,12 +385,9 @@ class A8MutationValidatorAgent(AgentBase):
         #
         # Config is the only channel both versions read, so point them at the
         # patched file that way and drop the flag.
-        self._configure_mutmut_paths(repo, patch_file)
+        self._configure_mutmut_paths(repo, patch_file, target_test, baseline_failures)
 
-        mutmut_cmd = (
-            f"python -m mutmut run   # source_paths={patch_file} via setup.cfg"
-            " && python -m mutmut results --all true"
-        )
+        mutmut_cmd = "python -m mutmut run && python -m mutmut results --all true"
 
         run_code, run_stdout, run_stderr = await run_command(
             [PYTHON, "-m", "mutmut", "run"],

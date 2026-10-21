@@ -6,6 +6,7 @@ these tests assert on the score that A10 will actually read.
 """
 
 import json
+from configparser import ConfigParser
 from unittest.mock import MagicMock
 
 import pytest
@@ -135,6 +136,24 @@ def make_state(tmp_path) -> RunStateModel:
             "pre_existing_failures": [],
         },
     )
+
+
+def test_mutmut_copies_import_root_and_selects_the_target_test(tmp_path):
+    (tmp_path / "setup.cfg").write_text("[metadata]\nname = example\n")
+    A8MutationValidatorAgent._configure_mutmut_paths(
+        tmp_path, "shopcore/auth.py", "tests/test_auth.py::test_expired",
+        ["tests/test_inventory.py::test_oversell", "tests/test_auth.py::test_expired"],
+    )
+
+    config = ConfigParser()
+    config.read(tmp_path / "setup.cfg")
+    assert config.get("metadata", "name") == "example"
+    assert config.get("mutmut", "source_paths") == "shopcore"
+    assert config.get("mutmut", "paths_to_mutate") == "shopcore/auth.py"
+    assert config.get("mutmut", "only_mutate") == "shopcore/auth.py"
+    selection = config.get("mutmut", "pytest_add_cli_args_test_selection")
+    assert "--deselect=tests/test_inventory.py::test_oversell" in selection
+    assert "test_auth.py" not in selection
 
 
 @pytest.mark.asyncio

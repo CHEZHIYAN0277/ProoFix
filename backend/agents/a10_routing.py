@@ -24,11 +24,24 @@ CITATION_REVIEW_NOTE = (
     "Citation verification incomplete after maximum reinvestigations. "
     "Manual citation review recommended before merge."
 )
+DIAGNOSIS_REVIEW_NOTE = (
+    "Root-cause claims lack independent support. "
+    "Manual diagnosis review required before merge."
+)
 
 
 def citation_review_needed(state: RunStateModel) -> bool:
     root = state.root_cause or {}
     return bool(state.reinvestigation_exhausted or root.get("evidence_incomplete"))
+
+
+def diagnosis_review_needed(state: RunStateModel) -> bool:
+    root = state.root_cause or {}
+    citations = root.get("citations") or []
+    return bool(citations) and (
+        root.get("diagnosis_status") != "supported"
+        or any(c.get("claim_support_status") != "supported" for c in citations)
+    )
 
 
 def technical_validation_passed(
@@ -266,6 +279,8 @@ def route_pr_decision(
         return "draft", note
 
     if technical_validation_passed(state, mutation, security, phantoms):
+        if diagnosis_review_needed(state):
+            return "diff_only", DIAGNOSIS_REVIEW_NOTE
         if citation_review_needed(state):
             return "diff_only", CITATION_REVIEW_NOTE
         if state.reproduction_confidence == "full_suite":
@@ -286,12 +301,14 @@ def route_pr_decision(
             f"Not measured: {', '.join(absent)}. Manual review required."
         )
 
+    if diagnosis_review_needed(state):
+        return "diff_only", DIAGNOSIS_REVIEW_NOTE
     return "diff_only", full_suite_review_note()
 
 
 def compute_fidelity_score(fidelity_ok: bool, state: RunStateModel) -> float:
     fidelity = 100.0 if fidelity_ok else 50.0
-    if citation_review_needed(state):
+    if citation_review_needed(state) or diagnosis_review_needed(state):
         fidelity = min(fidelity, CITATION_REVIEW_FIDELITY)
     return fidelity
 

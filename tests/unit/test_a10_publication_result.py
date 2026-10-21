@@ -37,6 +37,42 @@ async def test_publication_exception_keeps_validated_evidence_but_reports_unpubl
 
 
 @pytest.mark.asyncio
+async def test_root_cause_test_reference_is_not_a_phantom_patch_change(monkeypatch, tmp_path):
+    """The pre-existing failure context is not a claim that a test was edited."""
+    store = MagicMock()
+    store.set_json = AsyncMock()
+    store.append_event = AsyncMock()
+    agent = A10MCIScorerAgent(store, Settings(stub_mode=True, github_dry_run=True))
+    diff = (
+        "--- a/shopcore/auth.py\n+++ b/shopcore/auth.py\n"
+        "@@ -3 +3 @@\n-    return expires_at >= 0\n"
+        "+    return expires_at > now\n"
+    )
+    state = RunStateModel(
+        run_id="context-not-phantom", repo_path=str(tmp_path),
+        root_cause={
+            "summary": "tests/test_auth.py shows that is_session_active accepts expired sessions",
+            "diagnosis_status": "incomplete",
+        },
+        patch_bundle={
+            "patches": [{"file": "shopcore/auth.py", "patched": "def is_session_active(): pass\n"}],
+            "diff_text": diff,
+        },
+    )
+    monkeypatch.setattr(
+        "backend.agents.a10_mci_scorer.GitHubPRService.publish_fix_with_proof",
+        lambda _self, **kwargs: (PublicationResult(status="dry_run"), kwargs["bundle"]),
+    )
+
+    result = await agent.run(state)
+
+    assert result.pr_decision["phantom_changes_detected"] is False
+    assert "tests/test_auth.py" in result.pr_decision["description_why"]
+    assert "shopcore/auth.py" in result.pr_decision["description_what"]
+    assert result.root_cause["diagnosis_status"] == "incomplete"
+
+
+@pytest.mark.asyncio
 async def test_missing_pr_url_cannot_be_reported_as_published(monkeypatch, tmp_path):
     store = MagicMock()
     store.set_json = AsyncMock()

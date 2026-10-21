@@ -2,6 +2,8 @@
 
 from backend.agents.a10_routing import (
     CITATION_REVIEW_NOTE,
+    DIAGNOSIS_REVIEW_NOTE,
+    compute_fidelity_score,
     route_pr_decision,
     technical_validation_passed,
 )
@@ -50,6 +52,21 @@ def test_all_validation_passes_with_incomplete_citations_routes_diff_only():
     pr_type, note = route_pr_decision(state, _axis(fidelity=70.0), set())
     assert pr_type == "diff_only"
     assert note == CITATION_REVIEW_NOTE
+
+
+def test_unverified_diagnosis_cannot_be_routed_as_auto_mergeable():
+    state = _validated_state(root_cause={
+        "summary": "Expired session accepted",
+        "diagnosis_status": "incomplete",
+        "citations": [{"claim": "is_session_active ignores now",
+                       "claim_support_status": "incomplete"}],
+    })
+    assert compute_fidelity_score(True, state) == 70.0
+
+    pr_type, note = route_pr_decision(state, _axis(fidelity=70.0), set())
+
+    assert pr_type == "diff_only"
+    assert note == DIAGNOSIS_REVIEW_NOTE
 
 
 def test_target_validation_failure_routes_draft():

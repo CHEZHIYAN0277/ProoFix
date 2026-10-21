@@ -362,4 +362,9 @@ def parse_mutation_output(
     if counts:
         return counts_to_outcome(counts)
 
+    if "failed to collect stats" in combined_run:
+        missing = re.search(r"ModuleNotFoundError: No module named ['\"]([\w.]+)['\"]", combined_run)
+        detail = f" (missing module {missing.group(1)})" if missing else ""
+        return _unavailable(f"mutmut test collection failed before mutation testing{detail}")
+
     return _unavailable("mutmut produced no parseable mutation results")
