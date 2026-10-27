@@ -226,10 +226,32 @@ class GitHubPRService:
                 published_head_sha=published_sha, proof_artifact_hash=artifact_hash,
                 reason=f"GitHub {stage} failed ({type(exc).__name__}). " + {
                     "resolve_destination": "The submitted repository must have an origin pointing to its GitHub destination.",
-                    "push": "Check repository write access and permission to publish GitHub Actions workflows.",
+                    "push": self._push_failure_hint(exc),
                     "create_pr": "Check pull-request write access and the repository default branch.",
                 }.get(stage, "The validated repair and publication checkout could not be reconciled."),
             ), final_bundle
+
+    @staticmethod
+    def _push_failure_hint(exc: Exception) -> str:
+        """Classify Git diagnostics without returning commands or credential-bearing output."""
+        diagnostic = " ".join(str(value) for value in (
+            getattr(exc, "stderr", ""), getattr(exc, "stdout", ""), str(exc),
+        )).lower()
+        if "workflow" in diagnostic and any(word in diagnostic for word in (
+            "refusing", "permission", "scope", "not allowed",
+        )):
+            return "GitHub rejected a workflow update. The publishing token needs permission to write workflows."
+        if any(word in diagnostic for word in ("authentication failed", "invalid username or token", "could not read username", "bad credentials")):
+            return "Git authentication failed. Check that the running backend loaded a valid, unexpired GitHub token."
+        if any(word in diagnostic for word in ("gh013", "gh006", "repository rule", "protected branch", "push protection")):
+            return "GitHub rejected the push under repository rules or push protection. Inspect the repository rules and rejected changes."
+        if any(word in diagnostic for word in ("permission to", "write access", "repository not found", "error: 403")):
+            return "GitHub denied repository access. Check the token's repository selection, Contents write permission, and account access."
+        if any(word in diagnostic for word in ("could not resolve host", "failed to connect", "connection timed out", "network is unreachable")):
+            return "The backend could not reach GitHub. Check its network connection and DNS."
+        if any(word in diagnostic for word in ("non-fast-forward", "fetch first")):
+            return "The remote branch has conflicting history. Retry publication on a fresh repair branch."
+        return "The push failed, but its cause could not be classified. Inspect backend Git diagnostics; permissions are not confirmed as the cause."
 
     @contextmanager
     def _git_auth(self, repo):

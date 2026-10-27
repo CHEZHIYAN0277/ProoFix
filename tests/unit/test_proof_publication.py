@@ -263,3 +263,21 @@ def test_https_auth_is_temporary_and_does_not_change_origin(tmp_path):
         assert repo.remote('origin').url == url
     assert 'GIT_CONFIG_VALUE_0' not in repo.git._environment
     assert 'test-token' not in (tmp_path / 'auth' / '.git' / 'config').read_text()
+
+
+@pytest.mark.parametrize(("diagnostic", "expected"), [
+    ("refusing to allow a Personal Access Token to create or update workflow without workflow scope", "workflow update"),
+    ("fatal: Authentication failed", "authentication failed"),
+    ("remote: Permission to owner/repo denied", "denied repository access"),
+    ("remote: GH013: Repository rule violations", "repository rules"),
+    ("fatal: Could not resolve host: github.com", "could not reach GitHub"),
+    ("! [rejected] branch (non-fast-forward)", "conflicting history"),
+    ("unexpected error", "could not be classified"),
+])
+def test_push_failure_hint_classifies_without_exposing_credentials(diagnostic, expected):
+    from git.exc import GitCommandError
+    secret = "private-token-value"
+    error = GitCommandError(["git", "push", "https://" + secret + "@github.com/x/y"], 128, stderr=diagnostic)
+    hint = GitHubPRService._push_failure_hint(error)
+    assert expected in hint
+    assert secret not in hint
