@@ -6,7 +6,7 @@ It is deliberately **not** a chatbot, an analytics dashboard, or a DevOps monito
 
 ## Landing page
 
-The deployed home page (`/`) uses `src/components/landing/`; the execution workspace is at `/workspace`. The standalone landing preview and its Playwright tests live in `Landing/`, with their own package and tool configuration.
+The deployed home page (`/`) uses `Landing_page/src/`; the execution workspace is at `/workspace`. The older landing components remain in `src/components/landing/`, and the old standalone preview and its Playwright tests remain in `Landing/`. The new landing folder uses the main frontend build and dependencies.
 
 Keep the Vercel Root Directory set to `frontend` and build with `npm run build`. The frontend build includes the home page; no separate landing build is needed. For standalone preview development, run commands from `frontend/Landing/`.
 

@@ -61,8 +61,6 @@ def test_failure_categories_route_by_evidence(category, route, change):
     "ImportError: cannot import name validate_token",
     "TimeoutExpired: pytest timed out",
     "sqlite3.OperationalError: no such table: users",
-    "TypeError: 'NoneType' object is not subscriptable",
-    "KeyError: 'id'",
 ])
 def test_exceptions_are_not_behavioral_assertions(error):
     state = _state(message=error)

@@ -108,6 +108,19 @@ async def test_retries_transient_failure_then_succeeds():
 
 
 @pytest.mark.asyncio
+async def test_httpx_connection_failure_retries_then_succeeds():
+    import httpx
+    gateway = LLMGateway(anthropic_settings())
+    gateway._anthropic = client_returning(
+        httpx.ConnectError("temporary DNS failure"), anthropic_response("recovered"),
+    )
+    response = await gateway.complete("prompt", "system")
+    assert response.text == "recovered"
+    assert response.metrics.attempts == 2
+    assert response.metrics.retried is True
+
+
+@pytest.mark.asyncio
 async def test_gives_up_after_max_attempts():
     gateway = LLMGateway(anthropic_settings(llm_max_attempts=3))
     gateway._anthropic = client_returning(*[APIConnectionError("reset")] * 3)

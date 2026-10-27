@@ -345,7 +345,7 @@ def build_package(inputs: PackageInputs) -> ContextPackage:
         list(inputs.patch_constraints), "patch_constraints"
     )
     summary_result = scan_text(inputs.root_cause_summary, "root_cause_summary")
-    evidence, evidence_found = _sanitize_evidence(inputs.runtime_evidence)
+    evidence, evidence_found = _sanitize_evidence(inputs.runtime_evidence, inputs.repo_path)
 
     redactions.extend(criteria_found)
     redactions.extend(contract_found)
@@ -451,7 +451,7 @@ def _read(repo_path: Path, file: str) -> str:
         return ""
 
 
-def _sanitize_evidence(evidence: dict) -> tuple[dict, list[Redaction]]:
+def _sanitize_evidence(evidence: dict, repo_path: Path | None = None) -> tuple[dict, list[Redaction]]:
     """Mask credentials that leaked into tracebacks and exception messages.
 
     Now returns what it masked. It used to drop the redactions on the floor, so
@@ -467,6 +467,8 @@ def _sanitize_evidence(evidence: dict) -> tuple[dict, list[Redaction]]:
         if not isinstance(value, str):
             cleaned[key] = value
             continue
+        if repo_path is not None:
+            value = value.replace(str(repo_path.resolve()) + "/", "")
         result = scan_text(value, f"runtime_evidence.{key}")
         cleaned[key] = result.source
         redactions.extend(result.redactions)

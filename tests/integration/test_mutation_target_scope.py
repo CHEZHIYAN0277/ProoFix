@@ -54,3 +54,24 @@ async def test_mutmut_scores_selected_issue_with_sibling_imports_and_baseline_fa
     assert result.killed_mutants == result.total_mutants
     assert result.mutation_score == 1.0
     assert "mutmut results --all true" in command
+
+
+@pytest.mark.asyncio
+async def test_multiple_flat_modules_toml_scope_and_checkout_preservation(tmp_path):
+    (tmp_path / 'auth.py').write_text('from helper import LIMIT\n\ndef valid(n):\n    return n > LIMIT\n')
+    (tmp_path / 'helper.py').write_text('LIMIT = 0\n')
+    (tmp_path / 'price.py').write_text('def total(n):\n    return n * 2\n')
+    (tmp_path / 'test_app.py').write_text(
+        'from auth import valid\nfrom price import total\n\n'
+        'def test_valid():\n    assert not valid(-1)\n    assert not valid(0)\n    assert valid(1)\n\n'
+        'def test_total():\n    assert total(3) == 6\n')
+    (tmp_path / 'pyproject.toml').write_text('[tool.mutmut]\nsource_paths = ["missing"]\nonly_mutate = ["missing.py"]\n')
+    before = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()}
+    agent = A8MutationValidatorAgent(MagicMock(), Settings(stub_mode=True))
+    result, _ = await agent._run_mutmut(tmp_path, {'patches': [{'file':'auth.py'}, {'file':'price.py'}]})
+    assert result.status == 'scored', result.unavailable_reason
+    assert any('auth.' in m.mutant_id for m in result.mutants)
+    assert any('price.' in m.mutant_id for m in result.mutants)
+    assert not any('helper.' in m.mutant_id for m in result.mutants)
+    after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob('*') if p.is_file()}
+    assert after == before

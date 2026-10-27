@@ -292,8 +292,9 @@ async def probe_environment(repo: Path, timeout: int = 30) -> EnvironmentReport:
             missing_imports=[],
             tests_collected=_tests_collected_from_output(f"{collect_out}\n{collect_err}"),
             reason=(
-                "pytest collected the test suite without import errors — it can "
-                f"be executed.{located}"
+                "pytest collected the test suite without import errors. "
+                "Collection is ready; runtime prerequisites and behavior will be checked during reproduction."
+                f"{located}"
             ),
             suggested_command=None,
             blocking=False,

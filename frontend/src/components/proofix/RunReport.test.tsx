@@ -153,6 +153,23 @@ describe("RunReport decision badge", () => {
 });
 
 describe("RunReport GitHub action", () => {
+  it("allows opening a published draft PR", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "draft",
+      prUrl: "https://github.com/acme/example/pull/2" }} />);
+    const button = screen.getByRole("button", { name: "Open draft GitHub PR" });
+    expect(button).toHaveProperty("disabled", false);
+    button.click();
+    expect(open).toHaveBeenCalledWith("https://github.com/acme/example/pull/2", "_blank", "noopener,noreferrer");
+    open.mockRestore();
+  });
+
+  it("explains that a dry run did not create a PR", () => {
+    render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "draft",
+      publication: { status: "dry_run", reason: "Live publication is disabled" } }} />);
+    expect(screen.getByRole("button", { name: "Dry run — no GitHub PR" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("Live publication is disabled")).toBeTruthy();
+  });
   it("labels a failed publication as unpublished while retaining the proof hash", () => {
     render(
       <RunReport

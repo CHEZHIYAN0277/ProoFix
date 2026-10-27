@@ -483,9 +483,6 @@ export function RunReport({
                     <div className="mt-1 truncate font-mono text-[12px] text-ink">
                       {report.proofBundle}
                     </div>
-                    {report.publication?.reason && (
-                      <p className="mt-1 text-[11px] text-ink-soft">{report.publication.reason}</p>
-                    )}
                   </div>
                 </div>
               </div>
@@ -530,17 +527,20 @@ export function RunReport({
             </div>
             <button
               type="button"
-              disabled={decision === "draft" || !report.prUrl}
+              disabled={!report.prUrl}
               onClick={handleOpenGithubPr}
               className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-2.5 text-xs font-medium text-surface shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_8px_20px_-10px_rgba(0,0,0,0.5)] transition-all duration-150 hover:-translate-y-[1px] hover:shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_12px_24px_-10px_rgba(0,0,0,0.55)] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none"
             >
               <GitPullRequest className="h-3.5 w-3.5" />
-              {decision === "draft"
-                ? "GitHub PR (Draft — review required)"
-                : report.prUrl
-                  ? "Open GitHub PR"
+              {report.prUrl
+                ? decision === "draft" ? "Open draft GitHub PR" : "Open GitHub PR"
+                : report.publication?.status === "dry_run"
+                  ? "Dry run — no GitHub PR"
                   : "GitHub PR unavailable"}
             </button>
+            {!report.prUrl && report.publication?.reason && (
+              <p className="text-xs text-ink-soft">{report.publication.reason}</p>
+            )}
           </footer>
         )}
       </div>

@@ -47,6 +47,22 @@ export type RepairStepWhy =
   | null;
 
 export interface RepairStep {
+  evidence?: {
+    execution: "applied" | "partially_applied" | "unavailable";
+    appliedFiles: string[];
+    changes: {
+      file: string;
+      targetFunction: string | null;
+      expectedOutcome: string;
+      diff: string;
+    }[];
+    validation: "passed" | "failed" | "unavailable";
+    validationScope: "patch_bundle" | null;
+    targetTestPassed: boolean | null;
+    regressionTestsPassed: boolean | null;
+    patchHash: string | null;
+    note: string;
+  };
   issueId: string;
   /** 1-based position in the plan — the LLM ordering path may omit nodes, in
    * which case omitted steps are appended here rather than dropped. */

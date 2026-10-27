@@ -1,5 +1,9 @@
 import hashlib
+import re
+import base64
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from backend.config import Settings, get_settings
 from backend.models.pr import PublicationResult
@@ -112,7 +116,7 @@ class GitHubPRService:
     ) -> tuple[PublicationResult, VerificationBundle]:
         """Publish a tested-code commit followed by a separate proof-only commit."""
         if self.settings.github_dry_run:
-            return PublicationResult(status="dry_run", reason="GitHub publication was simulated"), bundle
+            return PublicationResult(status="dry_run", reason="GitHub publication is disabled by GITHUB_DRY_RUN=true. Enable live publication and start a new run to create a PR."), bundle
         if not self.settings.github_token:
             return PublicationResult(status="disabled", reason="GitHub publication is not configured"), bundle
         if not patch_files:
@@ -127,6 +131,8 @@ class GitHubPRService:
             from git import Repo
 
             repo = Repo(repo_path)
+            stage = "resolve_destination"
+            repository = self._publication_target(repo)
             self._checkout_branch(repo, branch)
             root = Path(repo_path)
             stage = "commit_tested_code"
@@ -191,8 +197,9 @@ class GitHubPRService:
 
             stage = "push"
             origin = repo.remote(name="origin")
-            origin.push(refspec=f"{branch}:{branch}")
-            self._verify_remote_branch(repo, branch, tested_sha, candidate_head_sha)
+            with self._git_auth(repo):
+                origin.push(refspec=f"{branch}:{branch}").raise_if_error()
+                self._verify_remote_branch(repo, branch, tested_sha, candidate_head_sha)
             published_sha = candidate_head_sha
 
             stage = "create_pr"
@@ -202,10 +209,12 @@ class GitHubPRService:
             )
             if tested_sha not in final_body or artifact_hash not in final_body or published_sha not in final_body:
                 raise ValueError("PR body disagrees with proof snapshot")
-            url = self.create_pr(title=title, body=final_body, branch=branch, draft=draft)
+            url = self.create_pr(title=title, body=final_body, branch=branch, draft=draft,
+                                 repository=repository)
             if not url:
                 raise ValueError("PR operation returned no URL")
-            self._verify_remote_branch(repo, branch, tested_sha, published_sha)
+            with self._git_auth(repo):
+                self._verify_remote_branch(repo, branch, tested_sha, published_sha)
             return PublicationResult(
                 status="published", tested_patch_sha=tested_sha,
                 published_head_sha=published_sha, proof_artifact_hash=artifact_hash,
@@ -215,8 +224,53 @@ class GitHubPRService:
             return PublicationResult(
                 status="failed", tested_patch_sha=tested_sha,
                 published_head_sha=published_sha, proof_artifact_hash=artifact_hash,
-                reason=f"GitHub {stage} failed ({type(exc).__name__})",
+                reason=f"GitHub {stage} failed ({type(exc).__name__}). " + {
+                    "resolve_destination": "The submitted repository must have an origin pointing to its GitHub destination.",
+                    "push": "Check repository write access and permission to publish GitHub Actions workflows.",
+                    "create_pr": "Check pull-request write access and the repository default branch.",
+                }.get(stage, "The validated repair and publication checkout could not be reconciled."),
             ), final_bundle
+
+    @contextmanager
+    def _git_auth(self, repo):
+        """Use the configured token for HTTPS Git, without storing it in origin."""
+        env = {"GIT_TERMINAL_PROMPT": "0"}
+        if repo.remote(name="origin").url.startswith("https://github.com/"):
+            encoded = base64.b64encode(f"x-access-token:{self.settings.github_token}".encode()).decode()
+            env.update({
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {encoded}",
+            })
+        with repo.git.custom_environment(**env):
+            yield
+
+    @staticmethod
+    def _publication_target(repo) -> str:
+        """The submitted checkout's origin is the publication destination."""
+        origin = repo.remote(name="origin")
+        fetch = GitHubPRService._github_repository(origin.url)
+        push_urls = list(origin.urls)
+        explicit_push = repo.git.config("--get-all", "remote.origin.pushurl", with_exceptions=False)
+        if explicit_push:
+            push_urls = explicit_push.splitlines()
+        if not fetch or not push_urls or any(
+            GitHubPRService._github_repository(url) != fetch for url in push_urls
+        ):
+            raise ValueError("Origin must fetch and push the same GitHub repository")
+        return fetch
+
+    @staticmethod
+    def _github_repository(url: str) -> str | None:
+        if url.startswith("git@github.com:"):
+            path = url[len("git@github.com:"):]
+        else:
+            parsed = urlparse(url)
+            if parsed.hostname != "github.com" or parsed.scheme not in {"https", "ssh"}:
+                return None
+            path = parsed.path.lstrip("/")
+        path = path.rstrip("/").removesuffix(".git")
+        return path if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", path) else None
 
     @staticmethod
     def _verify_remote_branch(repo, branch: str, tested_sha: str, published_sha: str) -> None:
@@ -232,9 +286,12 @@ class GitHubPRService:
         body: str,
         branch: str,
         draft: bool = False,
+        repository: str | None = None,
     ) -> str | None:
         owner = self.settings.github_repo_owner
         name = self.settings.github_repo_name
+        if repository:
+            owner, name = repository.split("/", 1)
 
         if self.settings.github_dry_run or not self.settings.github_token:
             # A dry-run URL that names an unconfigured target is a guess about
@@ -252,7 +309,8 @@ class GitHubPRService:
 
         g = Github(self.settings.github_token)
         repo = g.get_repo(f"{owner}/{name}")
-        existing = list(repo.get_pulls(state="open", head=f"{owner}:{branch}", base="main"))
+        base = repo.default_branch
+        existing = list(repo.get_pulls(state="open", head=f"{owner}:{branch}", base=base))
         if existing:
             pr = existing[0]
             pr.edit(body=body)
@@ -261,7 +319,7 @@ class GitHubPRService:
             title=title,
             body=body,
             head=branch,
-            base="main",
+            base=base,
             draft=draft,
         )
         return pr.html_url

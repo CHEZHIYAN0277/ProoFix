@@ -17,7 +17,7 @@ FailureCategory = Literal[
 _EXECUTION_ERROR = re.compile(
     r"\b(?:ImportError|ModuleNotFoundError|TimeoutExpired|TimeoutError|"
     r"OperationalError|DatabaseError|ConnectionError|FileNotFoundError|"
-    r"SyntaxError|CollectionError|TypeError|AttributeError)\b|"
+    r"PackageNotFoundError|DistributionNotFound|CollectionError)\b|"
     r"no module named|error during collection|timed out|no such table|"
     r"generated test.*(?:integrity|unverified|changed)", re.I,
 )
@@ -59,7 +59,7 @@ def classify_failure(state: RunStateModel) -> tuple[FailureCategory, str]:
     ))
     exceptions = [match.group(1) for match in _EXCEPTION_NAME.finditer(trace)]
     if (not result.get("pytest_available", True) or _EXECUTION_ERROR.search(trace)
-            or any(not name.endswith("AssertionError") for name in exceptions)):
+            or failure.get("pytest_phase") in {"setup", "teardown", "collection"}):
         return "environment_failure", "Validation raised an execution or environment error"
     if result.get("target_test_passed") is None or not patch_hash(state.patch_bundle):
         return "insufficient_evidence", "No verified target-test result or patch"
@@ -80,7 +80,9 @@ def classify_failure(state: RunStateModel) -> tuple[FailureCategory, str]:
     if result.get("target_test_passed") is False:
         if _ASSERTION.search(trace):
             return "implementation_failure", "Target behavior still fails by assertion"
-        return "environment_failure", "Target failure is not a behavioral assertion"
+        if exceptions or failure.get("exception_type"):
+            return "implementation_failure", "Target execution raised an application exception"
+        return "insufficient_evidence", "Target failure has no classified execution evidence"
     if result.get("regression_tests_passed") is False:
         return "implementation_failure", "Regression suite failed after target test passed"
     return "insufficient_evidence", "Validation did not establish a behavioral failure"

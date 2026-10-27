@@ -424,15 +424,18 @@ def scan_text(text: str, file: str = "") -> GuardResult:
     for pattern, kind, detector in _VALUE_RULES:
         # Emails inside prose are the common case; the others are anchored
         # patterns that need a word-boundary search rather than a full match.
-        search = pattern.pattern.lstrip("^").rstrip("$")
-        for match in list(re.finditer(search, result)):
+        search = (r"(?<![\w./\\@+-])[A-Za-z0-9.!#$%&'*+=?^_`{|}~-]+"
+                  r"@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+                  r"(?![\w/\\@-])" if detector == "email_address"
+                  else pattern.pattern.lstrip("^").rstrip("$"))
+        for match in reversed(list(re.finditer(search, result))):
             value = match.group(0)
             if PLACEHOLDER_RE.search(value):
                 continue
             redactions.append(
                 Redaction(file=file, line=0, kind=kind, detector=detector)
             )
-            result = result.replace(value, placeholder(kind))
+            result = result[:match.start()] + placeholder(kind) + result[match.end():]
 
     return GuardResult(
         source=result,

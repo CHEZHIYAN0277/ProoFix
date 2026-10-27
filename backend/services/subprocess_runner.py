@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -88,13 +89,26 @@ async def run_command(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=process_env,
+            start_new_session=(os.name == "posix"),
         )
     except FileNotFoundError:
         return -1, "", f"command not found: {cmd[0]}"
+    communication = asyncio.create_task(proc.communicate())
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
-        proc.kill()
+        stdout, stderr = await asyncio.wait_for(asyncio.shield(communication), timeout=timeout)
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        # Mutation tools fork workers. Killing only the parent leaves workers
+        # executing against a workspace that may already have been removed.
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+        await communication
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return -1, "", "timeout"
     return (
         proc.returncode or 0,

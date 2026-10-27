@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Sidebar, type SidebarRepo, type SidebarRun } from "@/components/proofix/Sidebar";
+import { RepairSummary } from "@/components/proofix/RepairSummary";
 import { RunReport } from "@/components/proofix/RunReport";
 import { AgentCard } from "@/components/proofix/AgentCard";
 import { AgentRail } from "@/components/proofix/AgentRail";
@@ -42,8 +43,6 @@ import {
   Hash,
   Clock,
   RefreshCcw,
-  Sparkles,
-  GitPullRequest,
   MessageSquare,
 } from "lucide-react";
 import { useChatConversations } from "@/components/proofix/run-chat/useChatConversations";
@@ -54,7 +53,6 @@ import {
   RUN_NAME_POOL,
   mockAnswerer,
   type WorkspaceHeaderModel,
-  type ExecutiveSummaryModel,
   type RunReportModel,
   type PatchBundleModel,
   type PatchCandidateModel,
@@ -221,6 +219,8 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
 
   const { repositories, setRepositories, refreshRepositories } = runData;
   const [pendingRepo, setPendingRepo] = useState<string>("");
+  const [pendingUrl, setPendingUrl] = useState("");
+  const [launchError, setLaunchError] = useState<string | null>(null);
 
   // Against a live backend the fixture run id does not exist, and there is no
   // run to show until the URL names one. Landing on `/` means "start
@@ -399,22 +399,38 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
   }, [activeIndex, done, view]);
 
   const handleNewRun = () => {
+    pendingRunIdRef.current = null;
+    setLaunchError(null);
     setView("new-run");
     if (isLive) void navigate({ to: "/workspace" });
   };
 
   const handleAnalyze = (url: string, issue?: IssueInput) => {
+    setLaunchError(null);
+    setPendingUrl(url);
     setPendingRepo(parseRepoName(url));
     setView("analyzing");
     // Start the pipeline immediately so the backend works while the
     // analyzing animation plays; the id resolves before the journal opens.
-    pendingRunIdRef.current = createRun(url, issue).catch(() => null);
+    const request = createRun(url, issue).then((id) => {
+      if (!id?.trim()) throw new Error("The server did not return a run ID.");
+      return id;
+    }).catch((error: unknown) => {
+      if (pendingRunIdRef.current === request) {
+        setLaunchError(error instanceof Error ? error.message : "Could not reach the backend.");
+        setView("new-run");
+      }
+      return null;
+    });
+    pendingRunIdRef.current = request;
+    return request;
   };
 
   const handleAnalyzeComplete = async () => {
     const repoName = pendingRepo || "repository";
-    const createdId = await (pendingRunIdRef.current ?? Promise.resolve(null));
-    const newRunId = createdId ?? `run-${Date.now()}`;
+    const request = pendingRunIdRef.current;
+    const newRunId = await request;
+    if (!newRunId || pendingRunIdRef.current !== request) return;
 
     if (isLive) {
       // Ask the backend what this run is called rather than inventing a name.
@@ -445,6 +461,7 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
   };
 
   const handleSelectRun = (selectedRunId: string) => {
+    pendingRunIdRef.current = null;
     setRunId(selectedRunId);
     setOverrides({});
     setReviewIndex(null);
@@ -453,6 +470,7 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
   };
 
   const handleNavigate = (key: "home" | "runs" | "settings") => {
+    pendingRunIdRef.current = null;
     if (key === "home") {
       void navigate({ to: "/" });
       return;
@@ -473,7 +491,9 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
       />
 
       <main className="min-w-0 flex-1">
-        {view === "new-run" && <NewRunScreen onAnalyze={handleAnalyze} />}
+        {view === "new-run" && (
+          <NewRunScreen onAnalyze={handleAnalyze} initialUrl={pendingUrl} launchError={launchError} />
+        )}
         {view === "analyzing" && (
           <AnalyzingSequence
             repo={pendingRepo}
@@ -511,9 +531,8 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
                     onRetry={runData.retry}
                   />
                 )}
-                <ExecutiveSummary
-                  agents={agents}
-                  activeIndex={activeIndex}
+                <RepairSummary
+                  onAttempts={() => repairAttemptsRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" })}
                   done={done}
                   summary={runData.summary}
                   report={runData.report}
@@ -701,7 +720,8 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
 
               {(() => {
                 const mutationIdx = agents.findIndex((a) => a.id === "mutation");
-                const showRetries = mutationIdx >= 0 && activeIndex >= mutationIdx;
+                const showRetries = (mutationIdx >= 0 && activeIndex >= mutationIdx)
+                  || (runData.summary.recordedAttempts ?? 0) > 0;
                 return showRetries ? (
                   <div ref={repairAttemptsRef} className="scroll-mt-6 space-y-3">
                     {runData.status.attempts.error && (
@@ -1407,249 +1427,5 @@ function RepositoryIdentity({ header }: { header: WorkspaceHeaderModel }) {
         </span>
       ))}
     </div>
-  );
-}
-
-function ExecutiveSummary({
-  agents,
-  activeIndex,
-  done,
-  summary,
-  report,
-  header,
-}: {
-  agents: LiveAgent[];
-  activeIndex: number;
-  done: boolean;
-  /** Always supplied by `useRunData` — blank in live mode until the backend answers. */
-  summary: ExecutiveSummaryModel;
-  /** Source of the evidence flags. Absent until the report request resolves. */
-  report?: RunReportModel | null;
-  /** Carries the backend's own blocked-reason label (B-B19) — never re-derived here. */
-  header: WorkspaceHeaderModel;
-}) {
-  void agents;
-
-  // Decision
-  const decision = summary.decision;
-
-  // `done` tracks the journal replay, which advances agent by agent. A run the
-  // precheck blocked emits three agents and stops, so the replay never reaches
-  // the end and the decision sat at "In progress…" forever on a run that had
-  // finished. `blocked` and `failed` are only ever published by a run that is
-  // over, so they settle it on their own. `draft` cannot: `run_decision`
-  // returns it as the in-flight default too.
-  const settled = done || decision === "blocked" || decision === "failed";
-  const decisionMeta =
-    decision === "merge"
-      ? {
-          label: "Auto Merge",
-          tint: "bg-status-completed-bg/40 border-status-completed/30",
-          dot: "bg-status-completed",
-          text: "text-status-completed",
-        }
-      : decision === "failed"
-        ? {
-            label: "Failed",
-            tint: "bg-status-failed-bg/40 border-status-failed/30",
-            dot: "bg-status-failed",
-            text: "text-status-failed",
-          }
-        : // A blocked run stopped at the environment precheck. It has no PR of
-          // any kind, and falling through to "Draft PR" announced a decision
-          // the pipeline never made.
-          decision === "blocked"
-          ? {
-              label: header.decisionLabel || "Environment not prepared",
-              tint: "bg-status-blocked-bg/40 border-status-blocked/30",
-              dot: "bg-status-blocked",
-              text: "text-status-blocked",
-            }
-          : {
-              label: "Draft PR",
-              tint: "bg-status-draft-bg/40 border-status-draft/30",
-              dot: "bg-status-draft",
-              text: "text-status-draft",
-            };
-
-  // Reveal threshold per field (agent index)
-  type Fact = { label: string; value: ReactNode; show: boolean; mono?: boolean };
-
-  const executionFacts: Fact[] = [
-    { label: "Repository", value: summary.repository, show: activeIndex >= 0, mono: true },
-    { label: "Runtime", value: done ? summary.runtime : "—", show: done, mono: true },
-    { label: "Attempts", value: String(summary.attempts), show: activeIndex >= 7, mono: true },
-  ];
-
-  const analysisFacts: Fact[] = [
-    { label: "Bug", value: summary.bug, show: activeIndex >= 2 },
-    {
-      label: "Severity",
-      // A severity nobody measured must not wear the red chip — that is the
-      // visual claim "we scanned and it was bad". Absence renders muted.
-      value:
-        summary.severity === "not measured" ? (
-          <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
-            {summary.severity}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-status-failed/30 bg-status-failed-bg/50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-status-failed">
-            <span className="h-1.5 w-1.5 rounded-full bg-status-failed" />
-            {summary.severity}
-          </span>
-        ),
-      show: activeIndex >= 2,
-    },
-    { label: "Root Cause", value: summary.rootCause, show: activeIndex >= 4 },
-    { label: "Confidence", value: summary.confidence, show: activeIndex >= 4, mono: true },
-    {
-      label: "Files Affected",
-      value: String(summary.filesAffected),
-      show: activeIndex >= 5,
-      mono: true,
-    },
-    { label: "Mutation Score", value: summary.mutationScore, show: activeIndex >= 8, mono: true },
-  ];
-
-  // The backend decides these. They used to be literals — `ok: true` for
-  // "Runtime Reproduced" and "Root Cause Confirmed" regardless of whether
-  // either happened, and a permanent "Mutation Validation Failed" cross. On a
-  // run blocked at the environment precheck, where A3.5 and A4 never executed,
-  // this drew two green ticks claiming evidence that does not exist.
-  //
-  // `report.evidence` carries the real flags with the backend's own wording,
-  // each already matched to its boolean. Until the report arrives there is
-  // nothing to show, which is the honest state for "not known yet".
-  const evidence = (report?.evidence ?? []).map((flag: { ok: boolean; text: string }) => ({
-    ok: flag.ok,
-    label: flag.text,
-    show: true,
-  }));
-
-  const renderFact = (f: Fact) => (
-    <div
-      key={f.label}
-      className={`flex items-baseline justify-between gap-4 border-b border-border/40 pb-3 transition-opacity duration-500 ${
-        f.show ? "opacity-100" : "opacity-40"
-      }`}
-    >
-      <dt className="text-[10px] font-medium uppercase tracking-[0.14em] text-ink-soft">
-        {f.label}
-      </dt>
-      <dd
-        className={`truncate text-right text-[14px] font-semibold text-ink tabular-nums ${f.mono ? "font-mono text-[13px]" : ""}`}
-      >
-        {f.show ? f.value : <span className="text-ink-soft/60">—</span>}
-      </dd>
-    </div>
-  );
-
-  return (
-    <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-8 animate-card-in">
-      <div className="absolute right-6 top-6 hidden h-24 w-24 rounded-full bg-white/[0.015] blur-2xl sm:block" />
-      <div className="relative">
-        <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-primary">
-          <span className="flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5" />
-            AI Executive Summary
-          </span>
-          {!done && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-status-running-bg px-2 py-0.5 text-[10px] font-medium text-status-running normal-case tracking-normal">
-              <span className="h-1.5 w-1.5 rounded-full bg-status-running animate-soft-pulse" />
-              Live
-            </span>
-          )}
-        </div>
-
-        <div className="mt-7 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
-          {/* Left: Facts, grouped */}
-          <div className="space-y-8">
-            <div>
-              <div className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
-                <span className="h-px flex-1 bg-border/60" />
-                <span>Execution</span>
-                <span className="h-px flex-[6] bg-border/60" />
-              </div>
-              <dl className="grid grid-cols-1 gap-x-10 gap-y-3.5 sm:grid-cols-2">
-                {executionFacts.map(renderFact)}
-              </dl>
-            </div>
-            <div>
-              <div className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
-                <span className="h-px flex-1 bg-border/60" />
-                <span>Analysis</span>
-                <span className="h-px flex-[6] bg-border/60" />
-              </div>
-              <dl className="grid grid-cols-1 gap-x-10 gap-y-3.5 sm:grid-cols-2">
-                {analysisFacts.map(renderFact)}
-              </dl>
-            </div>
-          </div>
-
-          {/* Right: Final Decision */}
-          <div
-            className={`flex flex-col rounded-xl border p-6 transition-all duration-500 ${decisionMeta.tint} ${
-              done ? "opacity-100" : "opacity-70"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
-                Final Decision
-              </div>
-              {done && decision === "draft" && (
-                <GitPullRequest className="h-3.5 w-3.5 text-status-draft" strokeWidth={2} />
-              )}
-            </div>
-
-            <div className="mt-3 inline-flex items-center gap-2.5 self-start">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${decisionMeta.dot} ${!settled ? "animate-soft-pulse" : ""}`}
-              />
-              <span
-                className={`font-heading text-[22px] font-bold tracking-tight ${decisionMeta.text}`}
-              >
-                {settled ? decisionMeta.label : "In progress…"}
-              </span>
-            </div>
-
-            <div className="mt-6 flex items-baseline justify-between gap-2 border-t border-border/50 pt-4">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
-                Trust Score
-              </span>
-              <span className="font-mono text-[28px] font-semibold leading-none tracking-tight text-ink tabular-nums">
-                {done ? <AnimatedNumber value={summary.trustScore} duration={500} /> : "—"}
-              </span>
-            </div>
-
-            <div
-              className={`mt-5 transition-opacity duration-500 ${done ? "opacity-100" : "opacity-0"}`}
-            >
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-soft">
-                Reason
-              </div>
-              <p className="mt-2 text-[13px] leading-relaxed text-ink">{summary.decisionReason}</p>
-            </div>
-
-            <div className="mt-6 flex flex-wrap gap-1.5">
-              {evidence.map((e) => (
-                <span
-                  key={e.label}
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-all duration-500 hover:-translate-y-[1px] ${
-                    e.show ? "opacity-100" : "opacity-0"
-                  } ${
-                    e.ok
-                      ? "border-status-completed/30 bg-status-completed-bg/40 text-status-completed hover:border-status-completed/50"
-                      : "border-status-failed/30 bg-status-failed-bg/40 text-status-failed hover:border-status-failed/50"
-                  }`}
-                >
-                  <span className="font-mono text-[10px]">{e.ok ? "✓" : "✗"}</span>
-                  {e.label}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }

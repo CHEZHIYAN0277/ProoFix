@@ -57,3 +57,29 @@ async def test_empty_patch_blocks_before_a8(tmp_path, monkeypatch):
     assert state.recovery_blocked_reason
     assert state.patch_bundle is None
     agent.store.set_json.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_revision_restores_pre_attempt_content_not_original_baseline(tmp_path, monkeypatch):
+    # The immutable baseline predates the failed candidate currently on disk.
+    # An aborted revision must restore that candidate, not silently rewrite history.
+    monkeypatch.setattr(A7CodeGenerationAgent, "_resolve_original_baseline",
+                        lambda *args: "def target():\n    return -1\n")
+    patch = PatchLLMOutput(patched_content="def target():\n    return True\n",
+                           contract_assertion="target returns true", contract_location="a.py")
+    _, state = await _run(tmp_path, monkeypatch, [(patch, {}), (None, {})])
+    assert state.recovery_blocked_reason
+    assert (tmp_path / "a.py").read_text() == "def target():\n    return False\n"
+
+
+@pytest.mark.asyncio
+async def test_successful_writes_record_content_bound_evidence(tmp_path, monkeypatch):
+    from backend.services.repair_step_evidence import patch_fingerprint
+    patch = PatchLLMOutput(patched_content="def target():\n    return True\n",
+                           contract_assertion="target returns true", contract_location="a.py")
+    _, state = await _run(tmp_path, monkeypatch, [(patch, {}), (patch, {})])
+    record = state.patch_bundle["application_evidence"]
+    assert record["patch_hash"] == patch_fingerprint(state.patch_bundle)
+    assert set(record["files"]) == {"a.py", "b.py"}
+    assert "return True" in record["files"]["a.py"]["diff"]
+    assert record["files"]["a.py"]["expectedOutcome"] == "fix target"

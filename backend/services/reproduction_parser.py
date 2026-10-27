@@ -125,7 +125,7 @@ def _classify(
                 report_path=report_path_str,
                 infra_detail=f"Requested test was not collected: {requested_test}",
             )
-        if selected.get("outcome") != "failed":
+        if selected.get("outcome") not in {"failed", "error"}:
             return ReproductionResult(
                 status=ReproductionStatus.UNCONFIRMED,
                 confidence=0.0,
@@ -134,7 +134,7 @@ def _classify(
             )
         return _from_failed_test(selected, report_path_str, repo_root)
 
-    failed = [t for t in tests if t.get("outcome") == "failed"]
+    failed = [t for t in tests if t.get("outcome") in {"failed", "error"}]
     if failed:
         return _from_failed_test(failed[0], report_path_str, repo_root)
 
@@ -163,6 +163,13 @@ def _from_failed_test(
     report_path: str,
     repo_root: Path | None,
 ) -> ReproductionResult:
+    for phase in ("setup", "teardown"):
+        if (test.get(phase) or {}).get("outcome") == "failed":
+            return ReproductionResult(
+                status=ReproductionStatus.INFRA_ERROR, confidence=0.0,
+                failing_test=test.get("nodeid"), report_path=report_path,
+                infra_detail=f"Test {phase} failed; application behavior was not established",
+            )
     call = test.get("call") or {}
     crash = call.get("crash") or {}
     traceback_text = call.get("longrepr") or _format_traceback(call.get("traceback") or [])
@@ -190,6 +197,18 @@ def _from_failed_test(
         tb_msg = tb_entries[0].get("message") if tb_entries else None
         if tb_msg:
             exception_type, exception_message = _split_exception(tb_msg)
+
+    if exception_type and exception_type.rsplit(".", 1)[-1] in {
+        "ImportError", "ModuleNotFoundError", "PackageNotFoundError",
+        "DistributionNotFound", "ConnectionError", "TimeoutError",
+        "OperationalError", "DatabaseError", "FileNotFoundError",
+    }:
+        return ReproductionResult(
+            status=ReproductionStatus.INFRA_ERROR, confidence=0.0,
+            failing_test=test.get("nodeid"), report_path=report_path,
+            exception_type=exception_type, exception_message=exception_message,
+            infra_detail=f"Runtime prerequisite failed: {exception_type}: {exception_message}",
+        )
 
     clipped_tb = traceback_text[:TRACE_LIMIT] if traceback_text else None
 

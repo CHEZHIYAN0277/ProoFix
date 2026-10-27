@@ -2456,6 +2456,8 @@ def build_repair_plan(state: RunStateModel) -> dict | None:
     a payload with an empty `steps` list — A6 ran and found nothing to plan,
     which is a different fact from A6 never having run.
     """
+    from backend.services.repair_step_evidence import step_evidence
+
     dag = state.fix_dag
     if dag is None:
         return None
@@ -2518,6 +2520,7 @@ def build_repair_plan(state: RunStateModel) -> dict | None:
                 "conflictsWith": sorted(conflicts_by_issue.get(issue_id, set())),
                 "why": _repair_plan_why(issue_id, findings_by_id, cve_by_id),
                 "isHandoffTarget": issue_id == handoff_issue_id,
+                "evidence": step_evidence(state, node),
             }
         )
 
@@ -3026,7 +3029,15 @@ def build_executive_summary(state: RunStateModel, events: list[AgentStatusEvent]
         "repository": repo_display_name(state),
         "bug": bug[:48],
         "severity": _severity_label(state),
-        "rootCause": str(root.get("root_cause") or root.get("summary") or "Pending analysis")[:80],
+        "rootCause": str(root.get("root_cause") or root.get("summary") or "Pending analysis"),
+        "issueTitle": (state.issue_contract or {}).get("description") or root.get("summary") or "Repository finding",
+        "failingTest": repro.get("failing_test"),
+        "changedFiles": sorted({p["file"] for p in (state.patch_bundle or {}).get("patches", []) if p.get("file")}),
+        "impactScopeCount": len(blast.get("scope") or []) if state.blast_graph is not None else None,
+        "recordedAttempts": len(state.recovery_attempts),
+        "executedValidations": sum(a.get("validation_status") == "executed" for a in state.recovery_attempts),
+        "latestFailure": next((a.get("failure") for a in reversed(state.recovery_attempts) if a.get("failure")), None),
+        "verification": _summary_verification(state),
         # A4 publishes a confidence; a run where A4 never ran has none. The
         # `or 0` turned that absence into "0.0%", which reads as a measured
         # no-confidence verdict rather than an investigation that never happened.
@@ -3046,6 +3057,48 @@ def build_executive_summary(state: RunStateModel, events: list[AgentStatusEvent]
         "decision": decision,
         "decisionReason": _summary_decision_reason(state, decision),
     }
+
+
+def _summary_verification(state: RunStateModel) -> list[dict]:
+    """Explicit evidence states; absence is not a failed measurement."""
+    repro = state.reproduction or {}
+    root = state.root_cause or {}
+    mutation = state.mutation_result or {}
+    security = state.security_result or {}
+    rows = []
+
+    def row(label, status, detail):
+        rows.append({"label": label, "status": status, "detail": detail})
+
+    reproduced = repro.get("status")
+    row("Reproduction", "passed" if reproduced == "CONFIRMED" else "unavailable" if reproduced == "INFRA_ERROR" else "incomplete" if reproduced else "not_run",
+        "Bug reproduced" if reproduced == "CONFIRMED" else repro.get("infra_detail") or "Not confirmed" if reproduced else "Not run")
+    diagnosis = root.get("diagnosis_status")
+    citations = root.get("citations") or []
+    supported = diagnosis == "supported" and bool(citations) and all(c.get("claim_support_status") == "supported" for c in citations)
+    row("Diagnosis", "passed" if supported else "failed" if diagnosis == "contradicted" else "unavailable" if diagnosis == "unavailable" else "incomplete" if root else "not_run",
+        "Claims supported" if supported else "Contradicted" if diagnosis == "contradicted" else "Unavailable" if diagnosis == "unavailable" else "Unconfirmed" if root else "Not run")
+    for label, key in (("Target tests", "target_test_passed"), ("Regression tests", "regression_tests_passed")):
+        value = mutation.get(key)
+        unavailable = mutation.get("pytest_available") is False
+        row(label, "unavailable" if unavailable else "passed" if value is True else "failed" if value is False else "not_run",
+            "Execution unavailable" if unavailable else "Passed" if value is True else "Failed" if value is False else "Not run")
+    status = mutation.get("mutation_status")
+    if status == "scored":
+        killed, survived = mutation.get("killed_mutants"), mutation.get("survived_mutants")
+        mutation_state = (
+            "failed" if mutation.get("mutant_survived") or (survived or 0) > 0
+            else "passed" if survived == 0 and killed is not None and killed > 0
+            else "incomplete"
+        )
+        row("Mutation testing", mutation_state,
+            f"{killed if killed is not None else 'Unknown'} killed · {survived if survived is not None else 'unknown'} survived")
+    else:
+        row("Mutation testing", "not_run" if not status or status == "not_run" else "unavailable",
+            mutation.get("mutation_unavailable_reason") or ("Not run — prerequisite tests failed" if mutation.get("target_test_passed") is False or mutation.get("regression_tests_passed") is False else "Not run" if not status or status == "not_run" else "Unavailable"))
+    row("Security re-scan", "not_run" if not security else "unavailable" if security.get("security_score") is None else "failed" if security.get("rejected") else "passed",
+        "Not run" if not security else "Unmeasured" if security.get("security_score") is None else "New findings rejected" if security.get("rejected") else "Passed")
+    return rows
 
 
 def _summary_decision_reason(state: RunStateModel, decision: str) -> str:

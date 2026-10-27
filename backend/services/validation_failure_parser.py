@@ -44,7 +44,7 @@ def parse_validation_failure(
     )
 
     if report:
-        failed = [t for t in report.get("tests", []) if t.get("outcome") == "failed"]
+        failed = [t for t in report.get("tests", []) if t.get("outcome") in {"failed", "error"}]
         if failed:
             chosen = _pick_failed_test(failed, failing_test_hint)
             return _from_failed_test(
@@ -62,7 +62,10 @@ def _from_failed_test(
     failure: ValidationFailure,
     repo_root: Path | None,
 ) -> ValidationFailure:
-    call = test.get("call") or {}
+    phase = next((p for p in ("setup", "call", "teardown")
+                  if (test.get(p) or {}).get("outcome") == "failed"), "call")
+    failure.pytest_phase = phase
+    call = test.get(phase) or {}
     crash = call.get("crash") or {}
     longrepr = call.get("longrepr") or ""
     if isinstance(longrepr, dict):
@@ -78,6 +81,8 @@ def _from_failed_test(
 
     crash_message = crash.get("message") or ""
     assertion_message = crash_message or _extract_assertion_line(traceback_text)
+    exception = re.search(r"\b([\w.]*(?:Error|Exception))\s*:", assertion_message or traceback_text)
+    failure.exception_type = exception.group(1) if exception else None
 
     failure.failing_test = test.get("nodeid")
     failure.assertion_message = assertion_message or None

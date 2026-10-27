@@ -328,6 +328,18 @@ export interface PatchBundleModel {
 }
 
 export interface ExecutiveSummaryModel {
+  issueTitle?: string;
+  failingTest?: string | null;
+  changedFiles?: string[];
+  impactScopeCount?: number | null;
+  recordedAttempts?: number;
+  executedValidations?: number;
+  latestFailure?: string | null;
+  verification?: {
+    label: string;
+    status: "passed" | "failed" | "incomplete" | "not_run" | "unavailable";
+    detail: string;
+  }[];
   repository: string;
   bug: string;
   /**

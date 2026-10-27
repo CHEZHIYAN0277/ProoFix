@@ -37,7 +37,7 @@ import {
   Pin,
 } from "lucide-react";
 import type { BlastImpact, BlastScopeFile } from "./blastTypes";
-import { BlastRadiusMap } from "./BlastRadiusMap";
+import { ImpactGraph } from "./ImpactGraph";
 import { getBlastImpact } from "@/lib/runService";
 import type { AgentStatus } from "./data";
 
@@ -97,7 +97,9 @@ function buildPathChain(
   const chain: string[] = [];
   let cursor: BlastScopeFile | undefined = file;
 
-  while (cursor) {
+  const visited = new Set<string>();
+  while (cursor && !visited.has(cursor.path)) {
+    visited.add(cursor.path);
     chain.unshift(cursor.path);
     if (!cursor.reachedVia) break;
     cursor = scopeByPath.get(cursor.reachedVia);
@@ -166,15 +168,7 @@ function Flow() {
   );
 }
 
-function OverviewTile({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-}) {
+function OverviewTile({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="rounded-xl border border-border bg-surface-muted/20 p-3">
       <div className="text-[10px] uppercase tracking-[0.22em] text-ink-soft">{label}</div>
@@ -210,9 +204,9 @@ function CorridorOverview({
         detail="Hop 2-3 files that extend consequence farther from the origin."
       />
       <OverviewTile
-        label="Past Containment"
+        label="Outer scope"
         value={String(beyondContainmentCount)}
-        detail="Files beyond the visual containment line; these need more care to reason about."
+        detail="Files recorded at three or more traversal hops."
       />
       <OverviewTile
         label="Correlated Warnings"
@@ -645,7 +639,10 @@ function PropagationReadout({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <SectionLabel>Current propagation path</SectionLabel>
         <div className="font-mono text-[10px] text-ink-soft">
-          hop {focus.hopCount ?? "?"} · {focus.propagationConfidence !== null ? pct(focus.propagationConfidence) : "confidence not measured"}
+          hop {focus.hopCount ?? "?"} ·{" "}
+          {focus.propagationConfidence !== null
+            ? pct(focus.propagationConfidence)
+            : "confidence not measured"}
         </div>
       </div>
 
@@ -660,7 +657,9 @@ function PropagationReadout({
             <span className="rounded-lg border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-ink">
               {fileName(path)}
             </span>
-            {index < chain.length - 1 && <ArrowRight className="h-3 w-3 text-ink-soft" aria-hidden />}
+            {index < chain.length - 1 && (
+              <ArrowRight className="h-3 w-3 text-ink-soft" aria-hidden />
+            )}
           </div>
         ))}
       </div>
@@ -997,51 +996,57 @@ export function BlastRadiusPanel({ runId, status }: { runId: string; status?: Ag
 
       {impact.scope.length > 0 && (
         <>
-          <CorridorOverview
-            directCount={direct.length}
-            transitiveCount={transitive.length}
-            beyondContainmentCount={beyondContainmentCount}
-            flaggedCount={flaggedCount}
-            denseMode={denseMode}
-          />
-
-          <FocusPresets
-            options={focusPresets}
-            selectedPath={focusFile?.path ?? null}
-            onSelect={setSelected}
-          />
-
-          <BlastRadiusMap
+          <ImpactGraph
+            key={runId}
             impact={impact}
             onSelect={setSelected}
             selectedPath={focusFile?.path ?? null}
           />
 
-          <PropagationReadout impact={impact} focus={focusFile} />
+          <details className="rounded-xl border border-border p-3">
+            <summary className="cursor-pointer text-xs text-ink-soft">
+              Inspect scope, provenance & patch eligibility
+            </summary>
+            <CorridorOverview
+              directCount={direct.length}
+              transitiveCount={transitive.length}
+              beyondContainmentCount={beyondContainmentCount}
+              flaggedCount={flaggedCount}
+              denseMode={denseMode}
+            />
 
-          <Flow />
-          <DirectImpact files={direct} onSelect={setSelected} />
-          <TransitiveImpact files={transitive} onSelect={setSelected} />
+            <FocusPresets
+              options={focusPresets}
+              selectedPath={focusFile?.path ?? null}
+              onSelect={setSelected}
+            />
 
-          <Flow />
-          <div>
-            <SectionLabel>Potentially affected areas</SectionLabel>
-            <CapabilityRollup capabilities={impact.capabilities} />
-          </div>
+            <PropagationReadout impact={impact} focus={focusFile} />
 
-          <Flow />
-          <div>
-            <SectionLabel>Patch authority</SectionLabel>
-            <PatchAuthorityStrip impact={impact} />
-          </div>
+            <Flow />
+            <DirectImpact files={direct} onSelect={setSelected} />
+            <TransitiveImpact files={transitive} onSelect={setSelected} />
 
-          {selected && <Inspector file={selected} onClose={() => setSelected(null)} />}
+            <Flow />
+            <div>
+              <SectionLabel>Potentially affected areas</SectionLabel>
+              <CapabilityRollup capabilities={impact.capabilities} />
+            </div>
 
-          <ScopeLedger
-            scope={impact.scope}
-            caveat={impact.riskMeasurementCaveat}
-            onSelect={setSelected}
-          />
+            <Flow />
+            <div>
+              <SectionLabel>Patch authority</SectionLabel>
+              <PatchAuthorityStrip impact={impact} />
+            </div>
+
+            {selected && <Inspector file={selected} onClose={() => setSelected(null)} />}
+
+            <ScopeLedger
+              scope={impact.scope}
+              caveat={impact.riskMeasurementCaveat}
+              onSelect={setSelected}
+            />
+          </details>
         </>
       )}
 

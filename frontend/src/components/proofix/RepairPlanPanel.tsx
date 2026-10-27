@@ -16,7 +16,7 @@
  */
 import { useEffect, useState } from "react";
 import type { RepairPlan, RepairStep } from "./repairPlanTypes";
-import { RepairImpactMap } from "./RepairPlanSpine";
+import { RepairDag } from "./RepairDag";
 import { getRepairPlan } from "@/lib/runService";
 import type { AgentStatus } from "./data";
 
@@ -190,18 +190,27 @@ export function RepairPlanPanel({ runId, status }: { runId: string; status?: Age
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getRepairPlan(runId)
-      .then((p) => {
-        if (!cancelled) setPlan(p);
-      })
-      .catch((reason) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      try {
+        const next = await getRepairPlan(runId);
+        if (!cancelled) {
+          setPlan(next);
+          setError(null);
+        }
+      } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          timer = setTimeout(refresh, 5000);
+        }
+      }
+    };
+    void refresh();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [runId, attempt, status]);
 
@@ -262,7 +271,7 @@ export function RepairPlanPanel({ runId, status }: { runId: string; status?: Age
           <p className="mt-1 text-[11px] text-ink-soft">A6 produced no actionable repair steps.</p>
         </div>
       ) : (
-        <RepairImpactMap plan={plan} />
+        <RepairDag key={runId} plan={plan} />
       )}
 
       {plan.steps.length > 0 && (

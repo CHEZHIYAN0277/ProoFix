@@ -44,6 +44,7 @@ class PatchCandidate(BaseModel):
 
 
 class PatchBundle(BaseModel):
+    application_evidence: dict | None = None
     issue_id: str = ""
     patches: list[PatchCandidate] = Field(default_factory=list)
     contracts: list[BehavioralContract] = Field(default_factory=list)

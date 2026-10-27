@@ -1,3 +1,5 @@
+from backend.services.repair_step_evidence import patch_fingerprint
+
 import ast
 from pathlib import Path
 
@@ -16,7 +18,7 @@ from backend.models.patch import BehavioralContract, PatchBundle, PatchCandidate
 from backend.models.root_cause import RootCauseBrief
 from backend.models.validation import RetryBrief
 from backend.services.git_service import get_style_exemplar
-from backend.services.issue_targeting import resolved_issue_target
+from backend.services.issue_targeting import resolved_issue_target, issue_repair_scope
 from backend.services.llm import LLMService
 from backend.services.mci_verifier import generate_diff_from_patches
 from backend.models.repository_graph import RepairQuery
@@ -57,9 +59,11 @@ class A7CodeGenerationAgent(AgentBase):
         acquired = await self.store.acquire_lock(state.run_id)
 
         metrics: list[dict] = []
+        written: dict[Path, str] = {}
 
         try:
             if not acquired:
+                state.recovery_blocked_reason = "Could not acquire patch lock"
                 await self.emit_status(state, "failed", "Could not acquire patch lock")
                 return state
 
@@ -76,7 +80,9 @@ class A7CodeGenerationAgent(AgentBase):
                 target = resolved_issue_target(state)
                 # A targeted run must never patch a static finding that is
                 # unrelated to its selected failing test.
-                scope_files = [target] if target and target in scope_files else []
+                planned = {f for node in fix_dag.get("nodes", []) for f in node.get("files", [])}
+                allowed = issue_repair_scope(state)
+                scope_files = [f for f in allowed if f in scope_files and (f == target or f in planned)]
             scope_files = self._order_scope_files(scope_files, fix_dag)
             file_sources = self._load_file_sources(repo, scope_files, state)
             plans = build_patch_plans(
@@ -103,10 +109,10 @@ class A7CodeGenerationAgent(AgentBase):
             # A8 then validates a clone carrying changes no bundle records and
             # no scoring accounts for. Rolling back leaves the clone exactly as
             # A7 found it, which is the only state A8 can reason about.
-            written: dict[Path, str] = {}
-
-            for plan in plans[:3]:
+            for plan in plans:
                 full = repo / plan.file
+                if not full.resolve().is_relative_to(repo):
+                    raise ValueError("Repair plan path escapes the repository")
                 if not full.exists():
                     continue
 
@@ -179,7 +185,7 @@ class A7CodeGenerationAgent(AgentBase):
                 # The original was written back immediately before the patch —
                 # two writes where one suffices, the first of which only ever
                 # produced a window where the file held content nobody wanted.
-                written.setdefault(full, original)
+                written.setdefault(full, full.read_text(encoding="utf-8"))
                 full.write_text(llm_output.patched_content, encoding="utf-8")
 
                 patches.append(
@@ -235,6 +241,16 @@ class A7CodeGenerationAgent(AgentBase):
                 record_rejected_duplicate(state, bundle_dict)
                 await self.emit_status(state, "failed", state.recovery_blocked_reason)
                 return state
+            bundle_dict["application_evidence"] = {
+                "patch_hash": patch_fingerprint(bundle_dict),
+                "files": {
+                    patch.file: {
+                        "targetFunction": patch.target_symbol,
+                        "expectedOutcome": next((p.required_behavior_change for p in plans if p.file == patch.file), ""),
+                        "diff": generate_diff_from_patches([patch.model_dump()]),
+                    } for patch in patches
+                },
+            }
             await self.store.set_json(state.run_id, "patches", bundle_dict)
             state.patch_bundle = bundle_dict
 
@@ -269,7 +285,8 @@ class A7CodeGenerationAgent(AgentBase):
             )
             raise
         finally:
-            await self.store.release_lock(state.run_id)
+            if acquired:
+                await self.store.release_lock(state.run_id)
         return state
 
     async def _renew_lock(self, run_id: str) -> bool:

@@ -22,6 +22,8 @@ class MutantRecord(BaseModel):
 
 
 class ValidationFailure(BaseModel):
+    pytest_phase: Literal["setup", "call", "teardown", "collection"] | None = None
+    exception_type: str | None = None
     failing_test: str | None = None
     assertion_message: str | None = None
     expected_value: str | None = None
@@ -52,6 +54,7 @@ class RetryBrief(BaseModel):
 
 
 class MutationValidationResult(BaseModel):
+    validated_patch_hash: str | None = None
     pytest_passed: bool = False
     patch_causality: dict | None = None
     #: Whether pytest executed at all. `pytest_passed=False` covers both "the

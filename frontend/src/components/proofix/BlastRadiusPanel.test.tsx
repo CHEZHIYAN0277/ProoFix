@@ -187,8 +187,8 @@ describe("BlastRadiusPanel", () => {
     getBlastImpact.mockResolvedValue(clone(IMPACT));
     render(<BlastRadiusPanel runId="run-1" />);
 
-    await screen.findByRole("group", { name: /blast radius corridor map/i });
-    expect(screen.getByTestId("blast-corridor-edges").querySelectorAll("path")).toHaveLength(3);
+    await screen.findByRole("group", { name: /change-centered impact graph/i });
+    expect(screen.getByTestId("impact-traversal-edges").querySelectorAll("path")).toHaveLength(3);
   });
 
   it("keeps transitive impact separate and collapsed by default", async () => {

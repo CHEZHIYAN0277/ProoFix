@@ -129,8 +129,6 @@ def enrich_patch_plan_from_runtime(
 ) -> PatchPlan:
     repro = reproduction or {}
     target_file = plan.file
-    if blast.origins:
-        target_file = blast.origins[0]
 
     target_function = infer_target_function(plan, root_cause, repro, source, repo_path)
 
@@ -482,7 +480,7 @@ def _function_at_line(source: str, line: int | None) -> str | None:
     best: tuple[int, str] | None = None
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.lineno <= line and (best is None or node.lineno > best[0]):
+            if node.lineno <= line <= (node.end_lineno or node.lineno) and (best is None or node.lineno > best[0]):
                 best = (node.lineno, node.name)
     return best[1] if best else None
 
@@ -503,24 +501,93 @@ def _function_from_failing_test(reproduction: dict, target_file: str, repo_path:
     except (OSError, SyntaxError):
         return None
 
-    called: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            called.append(node.func.id)
+    # A pytest node identifies one function, possibly inside a class and with
+    # parametrization. Other tests in the module are not evidence for this bug.
+    parts = failing_test.split("::")[1:]
+    if not parts:
+        return None
+    body = tree.body
+    selected = None
+    for part in parts:
+        name = part.split("[", 1)[0]
+        selected = next((n for n in body if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                         and n.name == name), None)
+        if selected is None:
+            return None
+        body = selected.body
 
-    auth_source_path = repo_path / target_file
-    if auth_source_path.is_file():
-        try:
-            auth_tree = ast.parse(auth_source_path.read_text(encoding="utf-8"))
-            defined = {
-                n.name
-                for n in auth_tree.body
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-            }
-            for name in called:
-                if name in defined:
-                    return name
-        except (OSError, SyntaxError):
-            pass
+    module = target_file.removesuffix(".py").replace("/", ".")
+    if module.endswith(".__init__"):
+        module = module.removesuffix(".__init__")
+    def matches(value):
+        return bool(value and (module == value or module.endswith("." + value)))
 
-    return called[0] if called else None
+    candidates = set()
+    visited = set()
+    def inspect(node, context):
+        key = (id(context), id(node))
+        if key in visited:
+            return
+        visited.add(key)
+        functions = {}
+        modules = {}
+        for item in [*context.body, *ast.walk(node)]:
+            if isinstance(item, ast.ImportFrom):
+                for alias in item.names:
+                    if matches(item.module):
+                        functions[alias.asname or alias.name] = alias.name
+                    elif matches(".".join(filter(None, [item.module, alias.name]))):
+                        modules[alias.asname or alias.name] = module
+            elif isinstance(item, ast.Import):
+                for alias in item.names:
+                    if matches(alias.name):
+                        modules[alias.asname or alias.name] = module
+        for call in ast.walk(node):
+            if not isinstance(call, ast.Call):
+                continue
+            if isinstance(call.func, ast.Name) and call.func.id in functions:
+                candidates.add(functions[call.func.id])
+            elif isinstance(call.func, ast.Attribute):
+                prefix = ast.unparse(call.func.value)
+                if prefix in modules:
+                    candidates.add(call.func.attr)
+        # Inspect only fixtures used by this test, including local conftest
+        # fixtures. Their definitions and aliases stay in their own module.
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            requested = {arg.arg for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]}
+            for ctx in contexts:
+                for fixture in ctx.body:
+                    if not isinstance(fixture, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    fixture_name = fixture.name
+                    is_fixture = False
+                    for decorator in fixture.decorator_list:
+                        dec = decorator.func if isinstance(decorator, ast.Call) else decorator
+                        if ast.unparse(dec).split(".")[-1] == "fixture":
+                            is_fixture = True
+                            if isinstance(decorator, ast.Call):
+                                for kw in decorator.keywords:
+                                    if kw.arg == "name" and isinstance(kw.value, ast.Constant):
+                                        fixture_name = kw.value.value
+                    if is_fixture and fixture_name in requested:
+                        inspect(fixture, ctx)
+
+    contexts = [tree]
+    parent = full.parent
+    while parent.is_relative_to(repo_path):
+        conftest = parent / "conftest.py"
+        if conftest.is_file():
+            try:
+                contexts.append(ast.parse(conftest.read_text(encoding="utf-8")))
+            except (OSError, SyntaxError):
+                pass
+        if parent == repo_path:
+            break
+        parent = parent.parent
+    inspect(selected, tree)
+    try:
+        target_source = (repo_path / target_file).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    candidates = {name for name in candidates if _function_exists(target_source, name)}
+    return next(iter(candidates)) if len(candidates) == 1 else None

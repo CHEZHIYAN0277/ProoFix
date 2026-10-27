@@ -39,7 +39,9 @@ vi.mock("@tanstack/react-router", () => ({
 // The journal's animation choreography measures real layout; jsdom has none.
 // The stream itself is covered by `liveEventStream.test.ts`.
 vi.mock("@/components/proofix/AnalyzingSequence", () => ({
-  AnalyzingSequence: () => null,
+  AnalyzingSequence: ({ onComplete }: { onComplete: () => void }) => (
+    <button onClick={onComplete}>Finish launch animation</button>
+  ),
 }));
 
 const getRunAgents = vi.fn();
@@ -50,6 +52,7 @@ const getRepairAttempts = vi.fn();
 const getRunContext = vi.fn();
 const getRunPatch = vi.fn();
 const listRepositories = vi.fn();
+const createRun = vi.fn();
 
 vi.mock("@/lib/runService", () => ({
   isLive: true,
@@ -63,7 +66,9 @@ vi.mock("@/lib/runService", () => ({
   listRepositories: (...a: unknown[]) => listRepositories(...a),
   // No event source: the journal is driven by the agent list alone here.
   eventSourceFor: () => () => () => undefined,
-  createRun: vi.fn(),
+  createRun: (...a: unknown[]) => createRun(...a),
+  parseGithubUrl: () => null,
+  validateRepository: vi.fn(),
   askChat: vi.fn(),
   // The "merge" agent id below mounts `MergeabilityDecisionPanel`, which
   // calls this directly — unmocked it isn't `undefined`, it doesn't exist on
@@ -122,6 +127,47 @@ function backendReturns(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  createRun.mockReset();
+});
+
+describe("Workspace run creation", () => {
+  it("shows the API failure, retains the target, and retries with a real run ID", async () => {
+    backendReturns();
+    createRun.mockRejectedValueOnce(new Error("API 503: Service Unavailable"))
+      .mockRejectedValueOnce(new Error("API 503: Service Unavailable"))
+      .mockResolvedValueOnce("accepted-run-id");
+    render(<Workspace />);
+    fireEvent.change(await screen.findByPlaceholderText(/local path/i), {
+      target: { value: "/demo-repo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Analysis/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("API 503");
+    expect(navigate).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText(/local path/i) as HTMLInputElement).value).toBe("/demo-repo");
+
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Analysis/i }));
+    await waitFor(() => expect(createRun).toHaveBeenCalledTimes(2));
+    await screen.findByRole("button", { name: /Launch Autonomous Analysis/i });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Analysis/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish launch animation" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({
+      to: "/runs/$runId", params: { runId: "accepted-run-id" },
+    }));
+    expect(createRun).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects an empty backend run ID instead of inventing one", async () => {
+    backendReturns();
+    createRun.mockResolvedValueOnce("");
+    render(<Workspace />);
+    fireEvent.change(await screen.findByPlaceholderText(/local path/i), {
+      target: { value: "/demo-repo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Launch Autonomous Analysis/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("did not return a run ID");
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe("Workspace home navigation", () => {

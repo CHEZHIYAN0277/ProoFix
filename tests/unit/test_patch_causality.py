@@ -121,3 +121,54 @@ async def test_unstable_test_is_inconclusive(tmp_path):
         evidence = await evaluate_patch_causality(tmp_path, _bundle(), pinned, target_symbol="check")
     assert evidence["original"]["outcome"] == "nondeterministic"
     assert evidence["causal_effect_supported"] is None
+
+
+@pytest.mark.asyncio
+async def test_dynamic_expanded_operands_do_not_change_failure_identity(tmp_path):
+    _repo(tmp_path)
+    (tmp_path / "tests/test_issue.py").write_text(
+        "import os\nfrom pkg.logic import check\n\ndef test_issue():\n"
+        "    assert check(os.getpid()) is True\n"
+    )
+    pinned = pin_acceptance_test(tmp_path, "tests/test_issue.py::test_issue")
+    evidence = await evaluate_patch_causality(
+        tmp_path, _bundle(), pinned, target_symbol="check",
+        expected_failure="assert False is True\n + where False = check(123)",
+        expected_failure_file="tests/test_issue.py", expected_failure_line=5,
+    )
+    assert evidence["original"]["assertion"] != evidence["counterfactual"]["assertion"]
+    assert evidence["causal_effect_supported"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expected,line", [
+    ("assert True is False", 4),
+    ("assert False is True", 99),
+])
+async def test_different_baseline_assertion_or_location_cannot_confirm(tmp_path, expected, line):
+    pinned = _repo(tmp_path)
+    evidence = await evaluate_patch_causality(
+        tmp_path, _bundle(), pinned, target_symbol="check",
+        expected_failure=expected, expected_failure_file="tests/test_issue.py",
+        expected_failure_line=line,
+    )
+    assert evidence["causal_effect_supported"] is None
+    assert "differs" in evidence["reason"]
+
+
+@pytest.mark.asyncio
+async def test_different_counterfactual_assertion_location_cannot_confirm(tmp_path):
+    original = "def check(value):\n    return False\n\ndef unrelated():\n    return True\n"
+    patched = "def check(value):\n    return True\n\ndef unrelated():\n    return False\n"
+    _repo(tmp_path, patched)
+    (tmp_path / "tests/test_issue.py").write_text(
+        "from pkg.logic import check, unrelated\n\ndef test_issue():\n"
+        "    assert unrelated() is False\n    assert check(1) is True\n"
+    )
+    pinned = pin_acceptance_test(tmp_path, "tests/test_issue.py::test_issue")
+    evidence = await evaluate_patch_causality(tmp_path, [{
+        "file": "pkg/logic.py", "original": original, "patched": patched,
+        "target_symbol": "check",
+    }], pinned)
+    assert evidence["patched"]["outcome"] == "passed"
+    assert evidence["causal_effect_supported"] is None

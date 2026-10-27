@@ -40,7 +40,10 @@ def _setup(tmp_path):
     bundle = build_verification_bundle(state)
     settings = Settings(github_dry_run=False, github_token="dummy",
                         github_repo_owner="example", github_repo_name="sample")
-    return repo, remote, GitHubPRService(settings), bundle
+    service = GitHubPRService(settings)
+    # Local bare remote exercises real push/commit without a GitHub write.
+    service._publication_target = lambda repo: "example/sample"
+    return repo, remote, service, bundle
 
 
 def _publish(repo, service, bundle):
@@ -192,3 +195,71 @@ def test_existing_pr_body_is_updated_on_republication(tmp_path, monkeypatch):
     assert url == existing.html_url
     existing.edit.assert_called_once_with(body="new proof identity")
     github_repo.create_pull.assert_not_called()
+
+
+@pytest.mark.parametrize('url', [
+    'https://github.com/team/submitted.git',
+    'git@github.com:team/submitted.git',
+    'ssh://git@github.com/team/submitted.git',
+])
+def test_destination_comes_from_submitted_origin(tmp_path, url):
+    repo = Repo.init(tmp_path / 'target')
+    repo.create_remote('origin', url)
+    assert GitHubPRService._publication_target(repo) == 'team/submitted'
+
+
+def test_different_push_destination_is_rejected(tmp_path):
+    repo = Repo.init(tmp_path / 'target')
+    repo.create_remote('origin', 'https://github.com/team/submitted.git')
+    repo.git.config('remote.origin.pushurl', 'https://github.com/team/other.git')
+    with pytest.raises(ValueError):
+        GitHubPRService._publication_target(repo)
+
+
+def test_pr_uses_run_destination_and_its_default_branch(monkeypatch):
+    github_repo = MagicMock(default_branch='develop')
+    github_repo.get_pulls.return_value = []
+    github_repo.create_pull.return_value.html_url = 'https://github.com/team/submitted/pull/4'
+    client = MagicMock()
+    client.get_repo.return_value = github_repo
+    monkeypatch.setitem(sys.modules, 'github', SimpleNamespace(Github=lambda token: client))
+    service = GitHubPRService(Settings(github_token='dummy', github_dry_run=False,
+                                     github_repo_owner='wrong', github_repo_name='wrong'))
+    service.create_pr(title='fix', body='proof', branch='repair', draft=True,
+                      repository='team/submitted')
+    client.get_repo.assert_called_once_with('team/submitted')
+    github_repo.create_pull.assert_called_once_with(title='fix', body='proof', head='repair', base='develop', draft=True)
+
+
+@pytest.mark.asyncio
+async def test_real_mutation_then_publication_does_not_commit_tool_artifacts(tmp_path, monkeypatch):
+    from backend.agents.a8_mutation_validator import A8MutationValidatorAgent
+    repo, remote, service, bundle = _setup(tmp_path)
+    root = tmp_path / 'work'
+    (root / 'test_app.py').write_text('from app import valid\n\ndef test_valid():\n    assert valid() is True\n')
+    repo.index.add(['test_app.py'])
+    repo.index.commit('add acceptance test')
+    agent = A8MutationValidatorAgent(MagicMock(), Settings(stub_mode=True))
+    outcome, _ = await agent._run_mutmut(root, {'patches': [{'file': 'app.py'}]})
+    assert outcome.status == 'scored', outcome.unavailable_reason
+    assert outcome.killed_mutants > 0
+    monkeypatch.setattr(service, 'create_pr', lambda **kwargs: 'https://github.com/example/sample/pull/1')
+    result, _ = _publish(repo, service, bundle)
+    assert result.status == 'published', result.reason
+    assert remote.commit('refs/heads/proofix-test').hexsha == result.published_head_sha
+    assert not (root / 'setup.cfg').exists()
+    assert not (root / 'mutants').exists()
+
+
+def test_https_auth_is_temporary_and_does_not_change_origin(tmp_path):
+    repo = Repo.init(tmp_path / 'auth')
+    url = 'https://github.com/team/submitted.git'
+    repo.create_remote('origin', url)
+    service = GitHubPRService(Settings(github_token='test-token', github_dry_run=False))
+    with service._git_auth(repo):
+        assert repo.git._environment['GIT_TERMINAL_PROMPT'] == '0'
+        assert repo.git._environment['GIT_CONFIG_KEY_0'] == 'http.https://github.com/.extraheader'
+        assert repo.git._environment['GIT_CONFIG_VALUE_0'].startswith('AUTHORIZATION: basic ')
+        assert repo.remote('origin').url == url
+    assert 'GIT_CONFIG_VALUE_0' not in repo.git._environment
+    assert 'test-token' not in (tmp_path / 'auth' / '.git' / 'config').read_text()

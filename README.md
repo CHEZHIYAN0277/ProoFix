@@ -277,6 +277,37 @@ npm run lint
 
 The validation pipeline uses Pytest, Mutmut, Bandit, Ruff and Semgrep when available in the target environment. Scanner availability is surfaced in the result; it is never silently converted into a passing security measurement.
 
+### GitHub publication and mutation execution
+
+For live PRs, set `GITHUB_DRY_RUN=false` and configure `GITHUB_TOKEN`, then
+restart the backend. Each repair run publishes to **the submitted checkout's
+GitHub `origin`**, targeting that repository's default branch. The token needs
+repository contents and pull-request write access, plus permission to publish
+the verification workflow. Local repositories need a GitHub origin; publishing
+through a separate fork is not currently supported. HTTPS pushes use the token;
+SSH origins require working SSH credentials.
+
+Publication happens in A10. The report button opens the resulting PR, including
+draft PRs; it does not create or retry publication. A previous dry run remains
+unpublished after settings change—start a new run. Failed publication retains
+the repair evidence and reports the failing stage.
+
+A8 uses mutmut 3.6+ in a fresh temporary copy, scopes mutation to all patched
+Python files, and preserves the validated checkout for publication. The copy
+gets its own mutation configuration and cache, including when the repository
+already configures mutmut in TOML. Known baseline failures are deselected while
+the acceptance test remains included. Timeouts stop the tool's process group;
+unavailable or inconclusive execution does not become a passing score.
+
+The real mutation and local-Git integration checks can be rerun with:
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest -q tests/integration/test_mutation_target_scope.py tests/unit/test_proof_publication.py tests/unit/test_subprocess_lifecycle.py
+```
+
+These checks execute mutation, commits, and pushes to a local bare remote.
+GitHub API calls are mocked, so they do not demonstrate live GitHub publication.
+
 ## Safety notes
 
 - Keep provider credentials, GitHub tokens and speech keys in the backend environment.

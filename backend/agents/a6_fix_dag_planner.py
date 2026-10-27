@@ -14,7 +14,7 @@ from backend.services.fix_dag_builder import (
     detect_conflict_batches,
     topological_execution_order,
 )
-from backend.services.issue_targeting import resolved_issue_target
+from backend.services.issue_targeting import resolved_issue_target, issue_repair_scope
 from backend.services.llm import LLMService
 from backend.state.schema import RunStateModel
 
@@ -51,7 +51,7 @@ class A6FixDAGPlannerAgent(AgentBase):
                 digest = hashlib.sha256(
                     f"{issue['description']}\n{issue['target_test']}".encode("utf-8")
                 ).hexdigest()[:12]
-                nodes = [FixNode(issue_id=f"reported-{digest}", files=[target])]
+                nodes = [FixNode(issue_id=f"reported-{digest}", files=issue_repair_scope(state))]
             else:
                 nodes = []
             dependency_edges = []

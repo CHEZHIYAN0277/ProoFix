@@ -1,4 +1,8 @@
+from backend.services.repair_step_evidence import patch_fingerprint
 from pathlib import Path
+import shutil
+import tempfile
+from configparser import Error as ConfigError
 
 from backend.agents.base import AgentBase
 from backend.models.validation import MutantRecord, MutationValidationResult, ValidationFailure
@@ -59,7 +63,9 @@ class A8MutationValidatorAgent(AgentBase):
         )
 
         causality = None
-        if state.acceptance_test and patch_bundle.get("patches"):
+        # A still-failing candidate needs the normal bounded repair loop.
+        # Causality is an acceptance gate for a candidate that passes tests.
+        if scoped.pytest_passed and state.acceptance_test and patch_bundle.get("patches"):
             target_symbol = next((p.get("target_symbol") for p in patch_bundle["patches"]
                                   if p.get("target_symbol")), None)
             if not target_symbol:
@@ -67,7 +73,9 @@ class A8MutationValidatorAgent(AgentBase):
             causality = await evaluate_patch_causality(
                 repo, patch_bundle["patches"], state.acceptance_test,
                 target_symbol=target_symbol,
-                expected_failure=reproduction.get("exception_message"), timeout=120,
+                expected_failure=reproduction.get("exception_message"),
+                expected_failure_file=reproduction.get("failing_file"),
+                expected_failure_line=reproduction.get("failing_line"), timeout=120,
             )
 
         failure_brief = None
@@ -162,6 +170,7 @@ class A8MutationValidatorAgent(AgentBase):
 
         result = MutationValidationResult(
             patch_causality=causality,
+            validated_patch_hash=patch_fingerprint(patch_bundle),
             pytest_passed=pytest_passed,
             pytest_available=pytest_available,
             mutation_score=outcome.mutation_score,
@@ -272,87 +281,84 @@ class A8MutationValidatorAgent(AgentBase):
 
     @staticmethod
     def _configure_mutmut_paths(
-        repo: Path, patch_file: str, target_test: str | None = None,
+        repo: Path, patch_file: str | list[str], target_test: str | None = None,
         baseline_failures: list[str] | None = None,
     ) -> None:
-        """Copy the target's import root, but mutate only the patched file.
-
-        Both keys are written because both majors are permitted by the project's
-        dependency range: mutmut 2 reads `paths_to_mutate`, mutmut 3 reads
-        `source_paths` (and treats the former as deprecated but valid). Writing
-        both means the invocation is correct on either without version sniffing.
-
-        Two things this is careful about:
-
-        - **It merges.** A repository may already have a `setup.cfg` carrying
-          packaging metadata, and clobbering it would break the very test run
-          being validated.
-        - **It defers to the repository.** If the project already configures
-          mutmut in `pyproject.toml`, mutmut reads that and never looks at
-          `setup.cfg`; the project's own choice of what to mutate is better than
-          ours, so nothing here tries to override it.
-
-        Writing into the repository is acceptable only because this is a
-        disposable clone (`repo_clone_path`), never the user's checkout.
-        """
+        """Configure only the isolated copy, retaining project test settings."""
         from configparser import ConfigParser
+        import tomllib
+        import tomli_w
 
+        files = [patch_file] if isinstance(patch_file, str) else patch_file
+        roots = sorted({file.split("/", 1)[0] for file in files})
+        # Flat modules and other packages may be imported by the test suite.
+        # Copy them without mutating them; only_mutate pins the repair scope.
+        companions = sorted(p.name for p in repo.iterdir() if (
+            p.suffix == ".py" or (p.is_dir() and (p / "__init__.py").is_file())
+            or p.name in {"pytest.ini", "tox.ini"}
+        ) and p.name not in roots)
+        selection = [f"--deselect={nodeid}" for nodeid in sorted({
+            nodeid for nodeid in (baseline_failures or [])
+            if nodeid != target_test and "\n" not in nodeid and "\r" not in nodeid
+        })]
+        overrides = {
+            "source_paths": roots, "only_mutate": files,
+            "paths_to_mutate": files,
+            "pytest_add_cli_args_test_selection": selection,
+        }
         pyproject = repo / "pyproject.toml"
         if pyproject.is_file():
-            try:
-                import tomllib
-
-                with pyproject.open("rb") as handle:
-                    if "mutmut" in (tomllib.load(handle).get("tool") or {}):
-                        return  # the project configures mutmut itself
-            except Exception:  # noqa: BLE001 — unreadable config is not fatal
-                pass
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            if "mutmut" in data.get("tool", {}):
+                config = data["tool"]["mutmut"]
+                config.update(overrides)
+                config["also_copy"] = sorted(set(config.get("also_copy", []) + companions))
+                pyproject.write_text(tomli_w.dumps(data), encoding="utf-8")
+                return
 
         config_path = repo / "setup.cfg"
         parser = ConfigParser(interpolation=None)
-        if config_path.is_file():
-            try:
-                parser.read(config_path)
-            except Exception:  # noqa: BLE001 — a malformed setup.cfg is the
-                # repository's problem, not a reason to skip mutation testing.
-                parser = ConfigParser(interpolation=None)
-
+        parser.read(config_path)
         if not parser.has_section("mutmut"):
             parser.add_section("mutmut")
-        # mutmut 3 copies only source_paths into its temporary test directory.
-        # A file-level source path omits sibling modules, so unrelated tests
-        # fail to import before any mutant is evaluated. Copy the top-level
-        # package/source root and constrain mutation separately.
-        source_root = patch_file.split("/", 1)[0] if "/" in patch_file else patch_file
-        parser.set("mutmut", "source_paths", source_root)
-        parser.set("mutmut", "paths_to_mutate", patch_file)
-        parser.set("mutmut", "only_mutate", patch_file)
-        # A8 has already checked the full suite against the pre-patch failure
-        # baseline. Retain every passing test for mutation and deselect only
-        # those known failures. Never exclude the repaired acceptance test.
-        deselected = sorted({
-            nodeid for nodeid in (baseline_failures or [])
-            if nodeid != target_test and "\n" not in nodeid and "\r" not in nodeid
-        })
-        if deselected:
-            parser.set(
-                "mutmut", "pytest_add_cli_args_test_selection",
-                "\n" + "\n".join(f"--deselect={nodeid}" for nodeid in deselected),
-            )
-
-        try:
-            with config_path.open("w", encoding="utf-8") as handle:
-                parser.write(handle)
-        except OSError:
-            # An unwritable clone leaves mutmut to guess; it will report
-            # `unavailable` rather than a substituted score.
-            pass
+        existing_copy = parser.get("mutmut", "also_copy", fallback="").splitlines()
+        overrides["also_copy"] = sorted(set(filter(None, existing_copy + companions)))
+        for key, values in overrides.items():
+            parser.set("mutmut", key, "\n".join(values))
+        with config_path.open("w", encoding="utf-8") as handle:
+            parser.write(handle)
 
     async def _run_mutmut(
         self, repo: Path, patch_bundle: dict, *, target_test: str | None = None,
         baseline_failures: list[str] | None = None,
     ) -> tuple[MutationOutcome, str]:
-        """Run mutmut and parse its real output. Never returns a substituted score."""
+        """Run in a fresh copy so caches/configuration cannot taint publication.
+
+        A fresh workspace also prevents a retry from scoring cached mutants
+        belonging to the preceding patch.
+        """
+        with tempfile.TemporaryDirectory(prefix="proofix-mutation-") as directory:
+            work = Path(directory) / "repo"
+            try:
+                shutil.copytree(repo, work, ignore=shutil.ignore_patterns(
+                    ".git", ".venv", "venv", "node_modules", "__pycache__",
+                    ".pytest_cache", ".mutmut-cache", "mutants",
+                ))
+                return await self._run_mutmut_in_workspace(
+                    work, patch_bundle, target_test=target_test,
+                    baseline_failures=baseline_failures,
+                )
+            except (OSError, ValueError, ConfigError) as exc:
+                return MutationOutcome(
+                    status="unavailable",
+                    unavailable_reason=f"Mutation workspace could not be prepared ({type(exc).__name__})",
+                ), ""
+
+    async def _run_mutmut_in_workspace(
+        self, repo: Path, patch_bundle: dict, *, target_test: str | None = None,
+        baseline_failures: list[str] | None = None,
+    ) -> tuple[MutationOutcome, str]:
+        """Execute and collect evidence before the temporary workspace is removed."""
         patches = patch_bundle.get("patches", [])
         if not patches:
             return (
@@ -363,8 +369,8 @@ class A8MutationValidatorAgent(AgentBase):
                 "",
             )
 
-        patch_file = patches[0].get("file", "")
-        if not patch_file:
+        patch_files = sorted({p.get("file", "") for p in patches if p.get("file", "").endswith(".py")})
+        if not patch_files:
             return (
                 MutationOutcome(
                     status="unavailable",
@@ -373,19 +379,8 @@ class A8MutationValidatorAgent(AgentBase):
                 "",
             )
 
-        # `--paths-to-mutate` is a mutmut 2 flag. **mutmut 3 rejects it**
-        # ("Error: No such option"), and it loads its config at import time —
-        # before argparse runs — so no CLI flag can reach it at all. The project
-        # declares `mutmut>=2.5.0`, so both majors are in scope, and against the
-        # installed 3.6 every invocation failed. That is why mutation testing
-        # had *never* produced a score: `run_code` was always non-zero,
-        # `correctness_score` always fell back to 70, and 70 is below the
-        # auto-merge threshold of 80 — making `auto_mergeable` unreachable for
-        # reasons that had nothing to do with patch quality.
-        #
-        # Config is the only channel both versions read, so point them at the
-        # patched file that way and drop the flag.
-        self._configure_mutmut_paths(repo, patch_file, target_test, baseline_failures)
+        # mutmut 3 reads its target scope from project configuration.
+        self._configure_mutmut_paths(repo, patch_files, target_test, baseline_failures)
 
         mutmut_cmd = "python -m mutmut run && python -m mutmut results --all true"
 

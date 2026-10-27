@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+
 import pytest
 
 from backend.services.ui_projection import (
@@ -1566,3 +1567,36 @@ def test_semantic_graph_defaults_an_unrecognised_role_to_internal_util_count():
     assert graph is not None
     assert graph["files"][0]["role"] == "internal-util"
     assert graph["roleCounts"]["internal-util"] == 1
+
+
+def test_repair_summary_preserves_unknowns_and_full_diagnosis():
+    state = RunStateModel(run_id="summary", repo_path="/repo", status="blocked",
+        root_cause={"root_cause": "Detailed diagnosis. " * 30, "confidence": 1.0,
+                    "diagnosis_status": "incomplete"},
+        mutation_result={"target_test_passed": False, "mutation_status": "not_run"},
+        recovery_attempts=[{"validation_status": "executed", "failure": "assert False"},
+                           {"validation_status": "not_executed"}])
+    result = build_executive_summary(state, [])
+    rows = {r["label"]: r for r in result["verification"]}
+    assert len(result["rootCause"]) > 80
+    assert rows["Diagnosis"]["status"] == "incomplete"
+    assert rows["Target tests"]["status"] == "failed"
+    assert rows["Mutation testing"]["status"] == "not_run"
+    assert rows["Security re-scan"]["status"] == "not_run"
+    assert result["recordedAttempts"] == 2
+    assert result["executedValidations"] == 1
+    assert result["impactScopeCount"] is None
+    assert result["changedFiles"] == []
+    assert result["latestFailure"] == "assert False"
+
+
+@pytest.mark.parametrize("mutation,expected", [
+    ({"mutation_status": "scored"}, "incomplete"),
+    ({"mutation_status": "scored", "killed_mutants": 15, "survived_mutants": 0}, "passed"),
+    ({"mutation_status": "scored", "killed_mutants": 7, "survived_mutants": 6}, "failed"),
+    ({"mutation_status": "unavailable"}, "unavailable"),
+])
+def test_repair_summary_mutation_states(mutation, expected):
+    state = RunStateModel(run_id="mutation-summary", repo_path="/repo", mutation_result=mutation)
+    rows = {r["label"]: r for r in build_executive_summary(state, [])["verification"]}
+    assert rows["Mutation testing"]["status"] == expected

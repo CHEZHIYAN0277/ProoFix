@@ -11,8 +11,12 @@ const SAMPLE_REPOSITORIES = {
   "Demo-vln": "https://github.com/hari3615/Demo-vln.git",
 } as const;
 
-export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }) {
-  const [url, setUrl] = useState("");
+export function NewRunScreen({ onAnalyze, initialUrl = "", launchError }: {
+  onAnalyze: (url: string) => void | Promise<unknown>;
+  initialUrl?: string;
+  launchError?: string | null;
+}) {
+  const [url, setUrl] = useState(initialUrl);
   const [meta, setMeta] = useState<RepoMetadata | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,11 +64,18 @@ export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }
     };
   }, [parsed?.owner, parsed?.name, url, parsed]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit || launching) return;
     setLaunching(true);
-    setTimeout(() => onAnalyze(url.trim()), 450);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      await onAnalyze(url.trim());
+    } finally {
+      // Fast API failures may leave this component mounted. Always restore
+      // the control, including consecutive failures with the same message.
+      setLaunching(false);
+    }
   };
 
   const canLaunch = canSubmit && !launching;
@@ -106,6 +117,11 @@ export function NewRunScreen({ onAnalyze }: { onAnalyze: (url: string) => void }
 
           {/* Input */}
           <form onSubmit={submit} className="mx-auto mt-10 max-w-xl">
+            {launchError && (
+              <div role="alert" className="mb-4 rounded-lg border border-status-failed/30 bg-status-failed-bg/40 px-3 py-2 text-sm text-status-failed">
+                Could not start the run: {launchError} Try launching again.
+              </div>
+            )}
             <div
               className={`group flex items-center gap-2.5 rounded-xl border bg-surface px-4 py-3.5 transition-[border-color,box-shadow,transform] duration-500 ease-out ${
                 parsed

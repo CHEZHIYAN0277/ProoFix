@@ -23,6 +23,28 @@ def _hash(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()
 
 
+def _assertion_headline(message: str) -> str:
+    """Keep the observed assertion, excluding pytest's rendering diagnostics.
+
+    Expanded operands (the `where` lines) and verbose diffs can include clocks,
+    object addresses, or verbosity-dependent truncation. The first line retains
+    the actual comparison; its file and line are checked separately.
+    """
+    first = (message.strip().splitlines() or [""])[0].strip()
+    return first.removeprefix("AssertionError: ")
+
+
+def _failure_identity(crash: dict, work: Path) -> dict:
+    path = crash.get("path")
+    if path and Path(path).is_absolute():
+        try:
+            path = str(Path(path).resolve().relative_to(work.resolve()))
+        except ValueError:
+            pass
+    return {"path": path, "line": crash.get("lineno"),
+            "assertion": _assertion_headline(crash.get("message") or "")}
+
+
 def _counterfactual(original: str, patched: str, symbol: str) -> str | None:
     """Restore only the selected function, leaving other patched AST nodes."""
     before, after = ast.parse(original), ast.parse(patched)
@@ -81,6 +103,7 @@ def _test_calls_target(repo: Path, acceptance_test: dict, patch_file: str, symbo
 async def evaluate_patch_causality(
     repo: Path, patches: list[dict], acceptance_test: dict | None,
     *, target_symbol: str | None = None, expected_failure: str | None = None,
+    expected_failure_file: str | None = None, expected_failure_line: int | None = None,
     timeout: int = 120,
 ) -> dict:
     result = {
@@ -153,7 +176,7 @@ async def evaluate_patch_causality(
                 report = work / f".proofix_causality_{number}.json"
                 report.unlink(missing_ok=True)
                 code, stdout, stderr = await run_command(
-                    [PYTHON, "-m", "pytest", nodeid, "-q", "--json-report",
+                    [PYTHON, "-m", "pytest", nodeid, "-v", "--tb=long", "--json-report",
                      f"--json-report-file={report}"], cwd=work, timeout=timeout,
                 )
                 if acceptance_test_integrity_error(work, acceptance_test):
@@ -170,13 +193,16 @@ async def evaluate_patch_causality(
                 elif code == 1 and selected.get("outcome") == "failed" and (
                     crash.startswith(("AssertionError", "assert ", "Failed: DID NOT RAISE"))
                 ):
-                    outcomes.append(("behavioral_assertion_failed", crash))
+                    outcomes.append(("behavioral_assertion_failed", crash,
+                                     _failure_identity(call.get("crash") or {}, work)))
                 else:
                     return {"outcome": "execution_error", "detail": (crash or stderr or stdout)[-400:]}
-            if outcomes[0] != outcomes[1]:
+            identities = [o if isinstance(o, str) else (o[0], o[2]) for o in outcomes]
+            if identities[0] != identities[1]:
                 return {"outcome": "nondeterministic", "detail": outcomes}
             if isinstance(outcomes[0], tuple):
-                return {"outcome": outcomes[0][0], "assertion": outcomes[0][1]}
+                return {"outcome": outcomes[0][0], "assertion": outcomes[0][1],
+                        "failure_identity": outcomes[0][2]}
             return {"outcome": outcomes[0]}
 
         original_sources = {p["file"]: p["original"] for p in patches}
@@ -193,14 +219,21 @@ async def evaluate_patch_causality(
     original_failed = result["original"]["outcome"] == "behavioral_assertion_failed"
     if original_failed and expected_failure:
         observed = result["original"].get("assertion") or ""
-        original_failed = expected_failure.strip() in observed or observed.strip() in expected_failure
+        identity = result["original"].get("failure_identity") or {}
+        original_failed = (
+            _assertion_headline(expected_failure) == _assertion_headline(observed)
+            and (not expected_failure_file or identity.get("path") == expected_failure_file)
+            and (expected_failure_line is None or identity.get("line") == expected_failure_line)
+        )
         if not original_failed:
             result["reason"] = "Original failure differs from A3.5's recorded assertion"
     patched_passed = result["patched"]["outcome"] == "passed"
     counterfactual = result["counterfactual"]
     if original_failed and patched_passed and result["patch_relevance_established"] and counterfactual:
+        identity = result["original"].get("failure_identity") or {}
         if (counterfactual["outcome"] == "behavioral_assertion_failed" and
-                counterfactual.get("assertion") == result["original"].get("assertion")):
+                identity.get("path") and identity.get("line") is not None and
+                counterfactual.get("failure_identity") == identity):
             result["causal_effect_supported"] = True
         elif counterfactual["outcome"] == "passed":
             result["causal_effect_supported"] = False
