@@ -110,7 +110,7 @@ decisions, not refactors, and are described at the end.
   an `asyncio.Event` the loop waits on instead.
 * **B-B14** clone cleanup runs in a `finally`, covering completed, blocked and
   failed alike — the leak was worst on the paths nobody thinks about. It refuses
-  anything outside the system temp root or without the `sentinel_` prefix.
+  anything outside the system temp root or without the `proofix_` prefix.
 * **B-B15** `/events` could only expose a run's tail. `after` is an exclusive
   cursor on `sequence`; its *presence* selects forward reading, so existing
   callers keep the "most recent page" behaviour unchanged.

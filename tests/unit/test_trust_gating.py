@@ -237,7 +237,7 @@ def test_publish_fix_branch_commit_push_then_pr():
         with patch.object(svc, "create_pr", return_value="https://example.com/pr/1") as create_pr:
             url = svc.publish_fix(
                 repo_path="/tmp/repo",
-                branch="sentinel-fix-abc",
+                branch="proofix-fix-abc",
                 patch_files={"src/app.py": "patched\n"},
                 commit_message="fix: security",
                 title="fix",
@@ -247,7 +247,7 @@ def test_publish_fix_branch_commit_push_then_pr():
 
     branch_commit.assert_called_once_with(
         "/tmp/repo",
-        "sentinel-fix-abc",
+        "proofix-fix-abc",
         {"src/app.py": "patched\n"},
         "fix: security",
         amend_with_proof=True,
@@ -255,7 +255,7 @@ def test_publish_fix_branch_commit_push_then_pr():
     create_pr.assert_called_once_with(
         title="fix",
         body="body",
-        branch="sentinel-fix-abc",
+        branch="proofix-fix-abc",
         draft=True,
     )
     assert url == "https://example.com/pr/1"
@@ -269,7 +269,7 @@ def test_publish_fix_aborts_when_branch_push_fails():
         with patch.object(svc, "create_pr") as create_pr:
             url = svc.publish_fix(
                 repo_path="/tmp/repo",
-                branch="sentinel-fix-abc",
+                branch="proofix-fix-abc",
                 patch_files={"src/app.py": "patched\n"},
                 commit_message="fix",
                 title="fix",

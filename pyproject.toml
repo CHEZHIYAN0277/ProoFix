@@ -1,5 +1,5 @@
 [project]
-name = "sentinel-bugfix"
+name = "proofix"
 version = "0.1.0"
 description = "Autonomous multi-agent bug detection and auto-PR system"
 readme = "README.md"

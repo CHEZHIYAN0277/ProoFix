@@ -34,46 +34,73 @@ class GitHubPRService:
     ) -> str:
         before = next(s for s in bundle.steps if s.name == "reproduction_before")
         after = next(s for s in bundle.steps if s.name == "reproduction_after")
+        mutation = next((s for s in bundle.steps if s.name == "mutation_test"), None)
+        security = next((s for s in bundle.steps if s.name == "security_delta"), None)
 
         if bundle.reproduction_confidence == "exact_test":
-            verify_header = (
-                "## Verify this fix yourself\n"
-                "This PR ships its own proof pinned to the **exact failing test**. "
-                "Run the commands below, or wait for the automated check — nobody has to take our word for it.\n"
-            )
-            before_label = f"**Before (base commit `{before.base_commit[:12]}`) — exact failing test:**"
-            after_label = f"**After (patch commit `{after.patch_commit[:12]}`) — same test:**"
+            reproduction_label = "Exact failing test pinned"
+            reproduction_detail = "Same test is replayed before and after the patch"
+            before_label = "Base commit — exact failing test"
+            after_label = "Tested patch — same test"
         else:
-            verify_header = (
-                "## Verify this fix yourself\n"
-                "This PR ships reproducible proof, but **no single failing test was identified** — "
-                "verification runs the **full test suite** and observes overall pass/fail. "
-                "This is lower-confidence than an exact-test pin.\n"
-            )
-            before_label = f"**Before (base commit `{before.base_commit[:12]}`) — full suite (expect failures):**"
-            after_label = f"**After (patch commit `{after.patch_commit[:12]}`) — full suite (expect pass):**"
+            reproduction_label = "Full test suite only"
+            reproduction_detail = "Lower-confidence: no single failing test was identified"
+            before_label = "Base commit — full suite"
+            after_label = "Tested patch — full suite"
+
+        mutation_status = (
+            f"Replay included — {mutation.expected_result}"
+            if mutation and mutation.command
+            else "Not available — remains unmeasured"
+        )
+        security_status = (
+            f"Replay included — {security.expected_result}"
+            if security and security.command
+            else "Not available — remains unmeasured"
+        )
+        quoted_review = "\n> ".join(review_section.strip().splitlines())
+        review_alert = (
+            f"> [!WARNING]\n> **Human review required:** {quoted_review}\n"
+            if review_section
+            else "> [!NOTE]\n> **Human decision required:** inspect the evidence and current Checks status before merging.\n"
+        )
 
         body = (
-            f"{verify_header}\n"
-            f"{before_label}\n"
-            f"```bash\n{before.command}\n```\n\n"
-            f"{after_label}\n"
-            f"```bash\n{after.command}\n```\n\n"
-            "Automated verification: see the Checks tab — runs on GitHub's runners, zero LLM calls.\n\n"
-            f"Proof bundle hash: `{bundle.bundle_hash}`\n\n"
-            f"Tested patch SHA: `{after.patch_commit or 'unavailable'}`\n\n"
-            f"Proof artifact SHA-256: `{artifact_hash or 'unavailable'}`\n\n"
-            f"Published head SHA: `{published_head_sha or 'unavailable'}`\n\n"
-            "---\n\n"
+            "# ProoFix evidence summary\n\n"
+            f"{review_alert}\n"
+            "The **Checks** tab is authoritative for the current PR head. Verification runs on "
+            "GitHub's runners with **zero LLM calls**.\n\n"
+            "## Evidence at a glance\n\n"
+            "| Review question | Evidence |\n"
+            "| --- | --- |\n"
+            f"| Was the reported failure reproduced? | **{reproduction_label}** |\n"
+            f"| Is the same behavior checked after the patch? | {reproduction_detail} |\n"
+            f"| Is test strength challenged? | {mutation_status} |\n"
+            f"| Is the security delta checked? | {security_status} |\n"
+            "| Does verification call an LLM? | **No** — deterministic command replay |\n\n"
+            "## Evidence path\n\n"
+            "**Base failure** → **diagnosis** → **tested patch** → **same test replay** → "
+            "**mutation/security checks** → **human decision**\n\n"
             f"## Why\n{why_section}\n\n"
-            f"## What Changed\n{what_section}\n"
+            f"## What changed\n{what_section}\n\n"
+            "## Reproduce the evidence\n\n"
+            "| State | Pinned commit | Expected result |\n"
+            "| --- | --- | --- |\n"
+            f"| {before_label} | `{before.base_commit[:12] or 'unavailable'}` | {before.expected_result} |\n"
+            f"| {after_label} | `{after.patch_commit[:12] or 'unavailable'}` | {after.expected_result} |\n\n"
+            f"**Before**\n```bash\n{before.command}\n```\n\n"
+            f"**After**\n```bash\n{after.command}\n```\n"
         )
-        if review_section:
-            body += f"\n## Review Note\n{review_section}\n"
         body += (
             "\n---\n\n"
-            "## Reviewability (secondary)\n"
-            "See axis scores in pipeline output — secondary signal only; proof above is authoritative.\n"
+            "<details>\n"
+            "<summary><strong>Proof identity and integrity hashes</strong></summary>\n\n"
+            f"- Proof bundle hash: `{bundle.bundle_hash}`\n"
+            f"- Tested patch SHA: `{after.patch_commit or 'unavailable'}`\n"
+            f"- Proof artifact SHA-256: `{artifact_hash or 'unavailable'}`\n"
+            f"- Published head SHA: `{published_head_sha or 'unavailable'}`\n\n"
+            "</details>\n\n"
+            "<sub>Generated by ProoFix. Axis scores are secondary review aids; executed proof is authoritative.</sub>\n"
         )
         return body
 

@@ -59,10 +59,10 @@ class A10MCIScorerAgent(AgentBase):
         pr_type, review_note = route_pr_decision(state, axis, phantoms)
 
         github = GitHubPRService(self.settings)
-        title = f"[SENTINEL] {root_cause.get('root_cause', 'Security fix')[:60]}"
+        title = f"[ProoFix] {root_cause.get('root_cause', 'Security fix')[:60]}"
         review_section = review_note or ""
 
-        branch = f"sentinel-fix-{state.run_id[:8]}"
+        branch = f"proofix-fix-{state.run_id[:8]}"
         patch_files = {
             p["file"]: p["patched"]
             for p in patch_bundle.get("patches", [])

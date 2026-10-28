@@ -193,7 +193,7 @@ class WorkspaceGuard:
         }
 
 
-def create_workspace(prefix: str = "sentinel_ws_") -> WorkspaceGuard:
+def create_workspace(prefix: str = "proofix_ws_") -> WorkspaceGuard:
     """A fresh isolated workspace directory."""
     return WorkspaceGuard(root=Path(tempfile.mkdtemp(prefix=prefix)))
 

@@ -89,9 +89,9 @@ def test_detects_absolute_paths():
 
 
 def test_candidates_are_ordered_most_specific_first():
-    assert path_candidates("/tmp/sentinel_x/vulnapi/auth.py") == [
-        "tmp/sentinel_x/vulnapi/auth.py",
-        "sentinel_x/vulnapi/auth.py",
+    assert path_candidates("/tmp/proofix_x/vulnapi/auth.py") == [
+        "tmp/proofix_x/vulnapi/auth.py",
+        "proofix_x/vulnapi/auth.py",
         "vulnapi/auth.py",
         "auth.py",
     ]

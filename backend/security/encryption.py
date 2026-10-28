@@ -43,7 +43,7 @@ class EncryptionError(RuntimeError):
     """Raised when decryption fails — wrong key, or tampered ciphertext."""
 
 
-def derive_key(material: str, salt: str = "sentinel-v1") -> bytes:
+def derive_key(material: str, salt: str = "proofix-v1") -> bytes:
     """Derive a 32-byte key from configured material.
 
     Scrypt rather than a bare hash: configured key material is often a passphrase

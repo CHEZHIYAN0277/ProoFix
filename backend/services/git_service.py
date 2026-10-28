@@ -11,7 +11,7 @@ from git import Repo
 #: `discard_clone` refuses to remove anything not carrying it, so a
 #: `repo_clone_path` that was never a clone — a misconfiguration pointing at the
 #: user's own checkout — cannot be deleted by cleanup.
-CLONE_PREFIX = "sentinel_"
+CLONE_PREFIX = "proofix_"
 
 
 def clone_or_copy_repo(repo_path: str) -> str:
@@ -38,7 +38,7 @@ def discard_clone(clone_path: str | None) -> bool:
     root and is left alone regardless of what it is called.
 
     What this deliberately does *not* claim is that the directory was created by
-    this process. A `sentinel_`-prefixed directory sitting in the system temp
+    this process. A `proofix_`-prefixed directory sitting in the system temp
     root is indistinguishable from one of ours, and treating it as ours is the
     right trade: a registry of paths we created would be process-scoped, so it
     would silently stop cleaning up after a restart — which is exactly when the

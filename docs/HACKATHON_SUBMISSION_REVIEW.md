@@ -106,7 +106,7 @@ Examples of honest presentation formats, with placeholders rather than invented 
 
 Put the one-sentence purpose, supported scope, best demo, and one real evidence bundle/PR near the top of README.md. Replace the placeholder clone URL. Replace the “Numbers That Matter” architecture counts and unsupported general timings with measurements tied to hardware, repository, and run configuration.
 
-Provide a documented deterministic demo setup with pinned target commit and dependencies, plus an honest distinction between mock/stub mode and live execution. Describe limitations and current gaps. Standardize public branding where SENTINEL and ProoFix both appear. Give reviewers a short path from claim → result → underlying command, without asking them to read the entire architecture first.
+Provide a documented deterministic demo setup with pinned target commit and dependencies, plus an honest distinction between mock/stub mode and live execution. Describe limitations and current gaps. Keep ProoFix branding consistent throughout public materials. Give reviewers a short path from claim → result → underlying command, without asking them to read the entire architecture first.
 
 **Suggested next two weeks**
 

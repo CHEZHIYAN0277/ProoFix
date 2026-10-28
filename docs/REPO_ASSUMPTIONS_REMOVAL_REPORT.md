@@ -1,6 +1,6 @@
 # Repository Assumptions Removal Report
 
-Generated after refactor to make the SENTINEL backend repository-agnostic.
+Generated after refactor to make the ProoFix backend repository-agnostic.
 
 ## Summary
 

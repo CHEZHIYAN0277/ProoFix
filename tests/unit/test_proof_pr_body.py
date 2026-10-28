@@ -39,12 +39,34 @@ def test_pr_body_exact_test_wording():
     )
     assert "exact failing test" in body
     assert "lower-confidence" not in body
+    assert body.startswith("# ProoFix evidence summary")
+    assert "## Evidence at a glance" in body
+    assert "## Evidence path" in body
+    assert "## Reproduce the evidence" in body
+    assert "zero LLM calls" in body
+    assert "<details>" in body
 
 
 def test_pr_body_full_suite_wording():
     body = GitHubPRService().format_pr_body_with_proof(
         _bundle("full_suite", False), "why", "what"
     )
-    assert "full test suite" in body
-    assert "lower-confidence" in body
-    assert "exact failing test" not in body.split("Reviewability")[0]
+    assert "full test suite" in body.lower()
+    assert "lower-confidence" in body.lower()
+    assert "exact failing test" not in body
+
+
+def test_pr_body_puts_review_blocker_before_evidence():
+    body = GitHubPRService().format_pr_body_with_proof(
+        _bundle("exact_test", True), "why", "what", "Mutation evidence is incomplete."
+    )
+    assert "[!WARNING]" in body
+    assert "Human review required" in body
+    assert body.index("Mutation evidence is incomplete") < body.index("## Evidence at a glance")
+
+
+def test_pr_body_marks_absent_replays_unmeasured():
+    body = GitHubPRService().format_pr_body_with_proof(
+        _bundle("exact_test", True), "why", "what"
+    )
+    assert body.count("Not available — remains unmeasured") == 2
