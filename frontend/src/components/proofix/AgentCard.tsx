@@ -96,7 +96,19 @@ export function AgentCard({
         : "bg-border";
 
   // Short highlights shown in the collapsed card body — first 2-3 execution lines.
-  const highlights = !expanded && (isCompleted || isFailed) ? entry.lines.slice(0, 3) : [];
+  const context = entry.visualization?.kind === "context" ? entry.visualization.data : null;
+  const contextHighlights =
+    context && !context.skipped && isCompleted
+      ? [
+          entry.lines[0] || "Prepared repair context",
+          `${context.contextFunctions} functions from ${context.contextFiles} files included`,
+          context.tokenReduction !== null
+            ? `${Math.round(context.tokenReduction * 100)}% estimated token reduction`
+            : "Token reduction not measured",
+        ]
+      : null;
+  const highlights =
+    !expanded && (isCompleted || isFailed) ? (contextHighlights ?? entry.lines.slice(0, 3)) : [];
 
   return (
     <div className="relative pl-8">

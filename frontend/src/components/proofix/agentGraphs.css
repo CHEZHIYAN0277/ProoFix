@@ -514,3 +514,195 @@
     transform: rotate(90deg);
   }
 }
+
+/* A5 dependency explorer: inherit workspace type and semantic color tokens. */
+.dependency-trace .trace-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 0 12px 12px;
+  color: var(--color-ink-soft);
+}
+.dependency-trace .trace-stats strong {
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  margin-right: 5px;
+}
+.dependency-trace .ag-viewport {
+  background-image: radial-gradient(var(--color-border) 0.6px, transparent 0.6px);
+  background-size: 20px 20px;
+}
+.dependency-trace .ag-node {
+  text-align: left;
+}
+.dependency-trace .ag-node strong {
+  font-family: var(--font-mono);
+}
+.dependency-trace .trace-directory {
+  display: block;
+  color: var(--color-ink-soft);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+}
+.dependency-trace .trace-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0;
+}
+.dependency-trace .trace-breadcrumb span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dependency-trace .trace-breadcrumb code {
+  overflow-wrap: anywhere;
+  color: var(--color-status-running);
+}
+
+/* Compact A5 canvas; preserve the workspace font sizes and other agent layouts. */
+.dependency-trace .ag-node {
+  width: 160px;
+  height: 100px;
+  min-height: 0;
+  padding: 7px;
+}
+.dependency-trace .ag-node strong {
+  margin: 5px 0;
+  line-height: 1.4;
+}
+.dependency-trace .ag-node-top {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+.dependency-trace .ag-node-foot {
+  margin-top: 4px;
+}
+.dependency-trace .ag-lane-label {
+  max-width: 200px;
+}
+.dependency-trace .ag-heading {
+  padding: 9px 12px;
+}
+.dependency-trace .ag-heading h4 {
+  margin: 4px 0;
+}
+.dependency-trace .trace-stats {
+  padding-bottom: 8px;
+}
+.dependency-trace .ag-toolbar {
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.dependency-trace .trace-details > summary {
+  cursor: pointer;
+  padding: 3px 0;
+}
+.dependency-trace .trace-details-content {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.dependency-trace .ag-node strong {
+  font-size: 11px;
+}
+.dependency-trace .ag-node-top,
+.dependency-trace .ag-node-foot {
+  font-size: 9px;
+}
+.dependency-trace .ag-lane-label {
+  max-width: 160px;
+}
+
+.dependency-trace .ag-node strong {
+  font-size: 10px;
+  margin: 4px 0;
+}
+.dependency-trace .trace-directory {
+  font-size: 9px;
+}
+.dependency-trace .ag-node svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.dependency-trace .ag-node-foot {
+  white-space: nowrap;
+  gap: 2px;
+}
+
+.trace-overview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.trace-overview button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  padding: 7px 10px;
+  min-width: 95px;
+  text-align: left;
+  color: var(--color-ink-soft);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.trace-overview strong {
+  font-family: var(--font-mono);
+  color: var(--color-ink);
+}
+.trace-meter {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: var(--color-border);
+}
+.trace-meter i {
+  display: block;
+  height: 100%;
+  background: var(--color-status-running);
+}
+.dependency-trace .trace-file-tab {
+  height: 76px;
+  border-radius: 4px 4px 8px 8px;
+  border-top: 2px solid var(--color-status-running);
+}
+.dependency-trace .trace-file-tab .ag-node-foot {
+  display: none;
+}
+.dependency-trace .trace-junction {
+  height: 64px;
+  border: 1px dashed var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface-muted);
+}
+.dependency-trace .trace-junction strong,
+.dependency-trace .trace-junction .trace-directory,
+.dependency-trace .trace-junction .ag-node-foot {
+  display: none;
+}
+.dependency-trace .trace-junction .ag-node-top {
+  height: 100%;
+  justify-content: center;
+}
+.trace-path-mode .ag-viewport {
+  min-height: 240px;
+}
+
+.trace-edge-control {
+  position: absolute;
+  width: 25px;
+  height: 22px;
+  z-index: 2;
+  border: 1px solid var(--color-border);
+  color: var(--color-status-running);
+  background: var(--color-surface);
+}
+.trace-edge-detail code {
+  overflow-wrap: anywhere;
+}

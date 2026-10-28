@@ -258,12 +258,14 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
           })),
         );
       }
-      // The reveal below narrates a repair: it scrolls through repair attempts
-      // to the executive summary and opens the run report. A run that never
-      // generated a patch has none of that to show, so it settles in place and
-      // leaves the environment card as the last thing on screen.
+      // Failed and blocked runs end at their explanation, not the last agent.
+      // Keep the report closed: the summary includes the stop reason and evidence.
       if (runState !== "completed") {
         setShowRunReport(false);
+        executiveSummaryRef.current?.scrollIntoView({
+          behavior: scrollBehavior(),
+          block: "start",
+        });
         prevDone.current = done;
         return;
       }

@@ -187,6 +187,19 @@ describe("Workspace home navigation", () => {
 });
 
 describe("Workspace terminal states", () => {
+  it.each(["blocked", "failed"] as const)("scrolls a %s run to its repair summary", async (status) => {
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    backendReturns({
+      header: header(status, [{ type: `run.${status}`, reason: "Repair could not continue" }]),
+      summary: { ...EMPTY_EXECUTIVE_SUMMARY, decision: status },
+    });
+    render(<Workspace runId={`run-summary-${status}`} />);
+    await waitFor(() => {
+      expect(scroll.mock.contexts.some(element => (element as HTMLElement).querySelector('[aria-label="Repair summary"]'))).toBe(true);
+    });
+    scroll.mockRestore();
+  });
+
   it("renders a blocked run as Blocked, not as a draft PR", async () => {
     backendReturns({
       header: header("blocked", [{ type: "run.blocked", reason: "pytest is not importable" }]),

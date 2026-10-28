@@ -16,7 +16,7 @@
  */
 import { useEffect, useState } from "react";
 import type { RepairPlan, RepairStep } from "./repairPlanTypes";
-import { RepairDag } from "./RepairDag";
+import { RepairScopeEditor } from "./RepairScopeEditor";
 import { getRepairPlan } from "@/lib/runService";
 import type { AgentStatus } from "./data";
 
@@ -271,7 +271,7 @@ export function RepairPlanPanel({ runId, status }: { runId: string; status?: Age
           <p className="mt-1 text-[11px] text-ink-soft">A6 produced no actionable repair steps.</p>
         </div>
       ) : (
-        <RepairDag key={runId} plan={plan} />
+        <RepairScopeEditor key={runId} plan={plan} />
       )}
 
       {plan.steps.length > 0 && (

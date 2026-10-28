@@ -130,7 +130,7 @@ describe("Adaptive agent graphs", () => {
   });
   it("bounds the graph for 1000 files while retaining searchable access to every file", async () => {
     render(<ImpactGraph impact={impact(1000)} onSelect={vi.fn()} />);
-    expect(screen.getAllByRole("button", { name: /^Inspect / })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Inspect / })).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "Inspect Depth 1" }));
     expect(screen.getByText("Show 12 more files")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Find affected file"), "module999");
@@ -140,6 +140,22 @@ describe("Adaptive agent graphs", () => {
     const data = impact(3);
     data.scope[1].reachedVia = data.scope[2].path;
     data.scope[2].reachedVia = data.scope[1].path;
+    data.edges.push(
+      {
+        from: data.scope[2].path,
+        to: data.scope[1].path,
+        direction: "forward",
+        basis: "resolved_suffix",
+        hopCount: 1,
+      },
+      {
+        from: data.scope[1].path,
+        to: data.scope[2].path,
+        direction: "forward",
+        basis: "resolved_suffix",
+        hopCount: 1,
+      },
+    );
     render(<ImpactGraph impact={data} selectedPath={data.scope[1].path} onSelect={vi.fn()} />);
     await userEvent.click(screen.getByText("Trace selected path"));
     expect(screen.getByText("3 / 3 files")).toBeTruthy();
@@ -174,4 +190,23 @@ describe("Adaptive agent graphs", () => {
     expect(screen.getByText("Validation: unavailable")).toBeTruthy();
     expect(screen.queryByText("Applied")).toBeNull();
   });
+});
+
+it("filters patch eligibility while preserving source context", async () => {
+  const data = impact(4);
+  data.scope[2].autoPatchable = true;
+  render(<ImpactGraph impact={data} onSelect={vi.fn()} />);
+  await userEvent.selectOptions(screen.getByLabelText("Patch eligibility filter"), "auto");
+  expect(screen.getByRole("button", { name: "Inspect src/origin.py" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Inspect src/module2/consumer.py" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Inspect src/module1/consumer.py" })).toBeNull();
+});
+
+it("does not invent a path when predecessor metadata lacks a recorded edge", () => {
+  const data = impact(3);
+  data.scope[1].reachedVia = data.scope[2].path;
+  render(<ImpactGraph impact={data} selectedPath={data.scope[1].path} onSelect={vi.fn()} />);
+  expect(
+    within(screen.getByLabelText("Recorded dependency path")).queryByText(data.scope[2].path),
+  ).toBeNull();
 });
