@@ -4,11 +4,11 @@ import { isLive, parseGithubUrl, validateRepository } from "@/lib/runService";
 import type { RepoMetadata } from "@/mocks";
 
 const SAMPLE_REPOSITORIES = {
+  Repo_bot: "https://github.com/CHEZHIYAN0277/Repo_bot.git",
   OrbitBoard: "https://github.com/Kaushika811/orbitboard.git",
   NovaAuth: "https://github.com/Kaushika811/NovaAuth.git",
   "Secure-auth": "https://github.com/Kaushika811/Secure-auth.git",
   TaskForge: "https://github.com/Kaushika811/TaskForge.git",
-  "Demo-vln": "https://github.com/hari3615/Demo-vln.git",
 } as const;
 
 export function NewRunScreen({ onAnalyze, initialUrl = "", launchError }: {
