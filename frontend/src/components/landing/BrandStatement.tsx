@@ -28,8 +28,8 @@ export function BrandStatement() {
         <footer className="mt-16 flex flex-wrap justify-between gap-5 border-t border-border pt-6 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} ProoFix</p>
           <div className="flex gap-6">
-            <a href="https://github.com/CHEZHIYAN0277/Proofix">GitHub</a>
-            <a href="https://github.com/CHEZHIYAN0277/Proofix#readme">Docs</a>
+            <a href="https://github.com/Kaushika811/ProoFix_AI">GitHub</a>
+            <a href="https://github.com/Kaushika811/ProoFix_AI#readme">Docs</a>
             <a href="#architecture">Architecture</a>
           </div>
         </footer>

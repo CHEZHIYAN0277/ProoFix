@@ -12,8 +12,8 @@ const navItems = [
 
 const socialLinks = [
   { label: 'Open app', href: '/workspace' },
-  { label: 'GitHub', href: 'https://github.com/CHEZHIYAN0277/Proofix' },
-  { label: 'Docs', href: 'https://github.com/CHEZHIYAN0277/Proofix#readme' }
+  { label: 'GitHub', href: 'https://github.com/Kaushika811/ProoFix_AI' },
+  { label: 'Docs', href: 'https://github.com/Kaushika811/ProoFix_AI#readme' }
 ]
 
 export function Navigation() {
