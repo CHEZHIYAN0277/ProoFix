@@ -79,6 +79,13 @@ it("shows recovery category, decision, failure, and changed patch evidence", () 
   expect(screen.getByText("Execution stopped · review needed")).toBeTruthy();
 });
 
+it("describes a failed terminal report as stopped", () => {
+  render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "failed" }} />);
+
+  expect(screen.getByText("Execution stopped · review needed")).toBeTruthy();
+  expect(screen.queryByText("Execution complete · awaiting review")).toBeNull();
+});
+
 it("labels a duplicate proposal as not executed", () => {
   render(
     <RunReport

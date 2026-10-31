@@ -246,7 +246,7 @@ export function RunReport({
           </h3>
           <p className="mt-1 text-[13px] text-ink-soft">
             {done
-              ? decision === "blocked"
+              ? decision === "blocked" || decision === "failed"
                 ? "Execution stopped · review needed"
                 : "Execution complete · awaiting review"
               : "Execution in progress…"}

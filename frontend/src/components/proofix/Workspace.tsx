@@ -259,15 +259,20 @@ export function Workspace({ runId: routeRunId }: WorkspaceProps = {}) {
         );
       }
       // Failed and blocked runs end at their explanation, not the last agent.
-      // Keep the report closed: the summary includes the stop reason and evidence.
+      // Scroll to that summary first, then reveal the same report panel used by
+      // successful runs. The report preserves the findings, failed attempts and
+      // stop reason even when no safe patch or PR was produced.
       if (runState !== "completed") {
         setShowRunReport(false);
         executiveSummaryRef.current?.scrollIntoView({
           behavior: scrollBehavior(),
           block: "start",
         });
+        const revealStoppedReport = window.setTimeout(() => {
+          setShowRunReport(true);
+        }, 650);
         prevDone.current = done;
-        return;
+        return () => window.clearTimeout(revealStoppedReport);
       }
 
       // End-of-run storytelling:
