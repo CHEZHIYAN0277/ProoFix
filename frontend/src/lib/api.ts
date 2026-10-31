@@ -24,6 +24,7 @@ export const ENDPOINTS = {
   runEvents: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/events`,
   runChat: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/chat`,
   runReport: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/report`,
+  runDraftPr: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/draft-pr`,
   runAgents: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/agents`,
   runSummary: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/summary`,
   retryAttempts: (runId: string) => `/api/runs/${encodeURIComponent(runId)}/attempts`,

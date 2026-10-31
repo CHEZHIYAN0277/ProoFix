@@ -8,6 +8,7 @@ from backend.agents.a10_routing import (
 from backend.agents.base import AgentBase
 from backend.models.pr import AxisScores, PRRoutingDecision, PublicationResult
 from backend.services.github_pr import GitHubPRService
+from backend.services.draft_publication import retain_checkout
 from backend.services.mci_verifier import generate_description_from_diff, verify_mci
 from backend.services.proof_bundle import build_verification_bundle
 from backend.services.issue_test_generation import generated_test_integrity_error
@@ -99,7 +100,8 @@ class A10MCIScorerAgent(AgentBase):
                     bundle=preliminary_bundle,
                     commit_message=title,
                     title=title,
-                    draft=(pr_type == "draft"),
+                    draft=True,
+                    prepare_only=True,
                     why_section=description_why,
                     what_section=description_what,
                     review_section=review_section,
@@ -134,6 +136,8 @@ class A10MCIScorerAgent(AgentBase):
 
         pr_url = publication.pr_url if publication.status == "published" else None
         state.publication_result = publication.model_dump(mode="json")
+        if publication.status == "ready":
+            retain_checkout(state.repo_clone_path or state.repo_path, self.settings.state_ttl_seconds)
 
         bundle_dict = final_bundle.model_dump(mode="json")
         state.proof_bundle = bundle_dict

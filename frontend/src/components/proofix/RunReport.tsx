@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { apiFetch, ApiError, ENDPOINTS } from "@/lib/api";
 import { Download, Copy, Check, GitPullRequest, ShieldCheck, FileCode } from "lucide-react";
 import type { LiveAgent } from "./useExecutionRun";
 import { StatusBadge } from "./StatusBadge";
@@ -54,7 +55,7 @@ export function RunReport({
   done,
   agents,
   activeIndex,
-  report,
+  report: initialReport,
 }: {
   done: boolean;
   agents?: LiveAgent[];
@@ -67,6 +68,89 @@ export function RunReport({
    */
   report: RunReportModel;
 }) {
+  const [updatedReport, setUpdatedReport] = useState<RunReportModel | null>(null);
+  const report = updatedReport?.runId === initialReport.runId ? updatedReport : initialReport;
+  const [creating, setCreating] = useState(false);
+  const [publicationError, setPublicationError] = useState<string | null>(null);
+  const requestActive = useRef(false);
+  const requestVersion = useRef(0);
+  useEffect(() => {
+    requestVersion.current += 1;
+    requestActive.current = false;
+    setCreating(false);
+    setPublicationError(null);
+  }, [initialReport.runId]);
+  const publishing = creating || report.publication?.status === "publishing";
+  const canPublish = done && !!report.publication?.prepared_head_sha && !report.prUrl;
+  useEffect(() => {
+    if (report.publication?.status !== "publishing") return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      apiFetch<RunReportModel>(ENDPOINTS.runReport(report.runId))
+        .then((next) => {
+          if (!cancelled) {
+            setUpdatedReport(next);
+            setPublicationError(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled)
+            setPublicationError(
+              "Could not refresh publication status. Refresh the page to check before retrying.",
+            );
+        });
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [report.runId, report.publication?.status]);
+
+  const handleCreateDraftPr = async () => {
+    if (requestActive.current || publishing || !canPublish) return;
+    requestActive.current = true;
+    const version = requestVersion.current;
+    setCreating(true);
+    setPublicationError(null);
+    try {
+      const next = await apiFetch<RunReportModel>(ENDPOINTS.runDraftPr(report.runId), {
+        method: "POST",
+      });
+      if (version === requestVersion.current) setUpdatedReport(next);
+    } catch (error) {
+      if (version === requestVersion.current) {
+        if (error instanceof ApiError && (error.status === 410 || error.status === 404)) {
+          setUpdatedReport({
+            ...report,
+            publication: {
+              ...report.publication,
+              status: "disabled",
+              prepared_head_sha: null,
+              reason: "The prepared repair is no longer available. Start a new repair run.",
+            },
+          });
+          return;
+        }
+        setPublicationError(
+          "Could not create the draft PR. Check the run status and retry; an existing PR will be reused.",
+        );
+        try {
+          const next = await apiFetch<RunReportModel>(ENDPOINTS.runReport(report.runId));
+          if (version === requestVersion.current) {
+            setUpdatedReport(next);
+            if (next.prUrl) setPublicationError(null);
+          }
+        } catch {
+          /* Keep the last report and the retry action. */
+        }
+      }
+    } finally {
+      if (version === requestVersion.current) {
+        requestActive.current = false;
+        setCreating(false);
+      }
+    }
+  };
   const decision = report.decision;
   // `blocked` now has its own badge tone (B-F05) — it used to borrow `draft`,
   // which said "a PR is waiting for review" about a run that produced no PR at
@@ -233,7 +317,7 @@ export function RunReport({
               </Section>
             )}
             {/* Final decision */}
-            <Section title="Final Decision">
+            <Section title="Repair Decision">
               <div className="rounded-xl border border-border bg-surface-muted/40 px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
                   <StatusBadge status={decisionBadge} label={report.decisionLabel} />
@@ -307,7 +391,9 @@ export function RunReport({
                         : "bg-status-retry-bg text-status-retry"
                     }`}
                   >
-                    {report.rootCause.verified ? "source located · claim unverified" : "source not located"}
+                    {report.rootCause.verified
+                      ? "source located · claim unverified"
+                      : "source not located"}
                   </span>
                 </div>
               </div>
@@ -384,7 +470,7 @@ export function RunReport({
                         <span className="text-ink-soft">
                           {attempt.validationStatus === "not_executed"
                             ? "not executed"
-                            : attempt.category?.replaceAll("_", " ") ?? "validation passed"}
+                            : (attempt.category?.replaceAll("_", " ") ?? "validation passed")}
                         </span>
                       </div>
                       <p className="mt-1 text-ink-soft">{attempt.reason}</p>
@@ -392,7 +478,9 @@ export function RunReport({
                         Decision: {recoveryAction[attempt.decision] ?? attempt.decision}
                       </p>
                       {attempt.target && (
-                        <p className="mt-1 break-all font-mono text-ink-soft">Target: {attempt.target}</p>
+                        <p className="mt-1 break-all font-mono text-ink-soft">
+                          Target: {attempt.target}
+                        </p>
                       )}
                       {attempt.diagnosis && (
                         <p className="mt-1 text-ink-soft">Diagnosis: {attempt.diagnosis}</p>
@@ -401,15 +489,20 @@ export function RunReport({
                         <p className="mt-1 break-words text-ink">{attempt.failure}</p>
                       )}
                       {attempt.patchHash && (
-                        <p className="mt-1 font-mono text-ink-soft">Patch SHA-256: {attempt.patchHash.slice(0, 12)}…</p>
+                        <p className="mt-1 font-mono text-ink-soft">
+                          Patch SHA-256: {attempt.patchHash.slice(0, 12)}…
+                        </p>
                       )}
                       {attempt.changedFromPrevious && (
                         <p className="mt-1 text-ink-soft">
-                          Changed: {[
+                          Changed:{" "}
+                          {[
                             attempt.changedFromPrevious.target && "target",
                             attempt.changedFromPrevious.diagnosis && "diagnosis",
                             attempt.changedFromPrevious.patch && "patch",
-                          ].filter(Boolean).join(", ") || "nothing"}
+                          ]
+                            .filter(Boolean)
+                            .join(", ") || "nothing"}
                         </p>
                       )}
                     </li>
@@ -501,6 +594,10 @@ export function RunReport({
 
         {!current && (
           <footer className="border-t border-border bg-surface-muted/40 px-6 py-4 space-y-2.5">
+            <p className="text-xs text-ink-soft" aria-live="polite">
+              GitHub publication:{" "}
+              {publishing ? "creating draft PR" : report.prUrl ? "published" : "not published"}
+            </p>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -527,17 +624,30 @@ export function RunReport({
             </div>
             <button
               type="button"
-              disabled={!report.prUrl}
-              onClick={handleOpenGithubPr}
+              disabled={publishing || (!report.prUrl && !canPublish)}
+              onClick={report.prUrl ? handleOpenGithubPr : handleCreateDraftPr}
               className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-2.5 text-xs font-medium text-surface shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_8px_20px_-10px_rgba(0,0,0,0.5)] transition-all duration-150 hover:-translate-y-[1px] hover:shadow-[0_1px_0_rgba(255,255,255,0.05)_inset,0_12px_24px_-10px_rgba(0,0,0,0.55)] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none"
             >
               <GitPullRequest className="h-3.5 w-3.5" />
-              {report.prUrl
-                ? decision === "draft" ? "Open draft GitHub PR" : "Open GitHub PR"
-                : report.publication?.status === "dry_run"
-                  ? "Dry run — no GitHub PR"
-                  : "GitHub PR unavailable"}
+              {publishing
+                ? "Creating draft PR…"
+                : report.prUrl
+                  ? report.publication?.draft || decision === "draft"
+                    ? "Open draft GitHub PR"
+                    : "Open GitHub PR"
+                  : canPublish
+                    ? publicationError || report.publication?.status === "failed"
+                      ? "Retry draft PR"
+                      : "Create draft PR"
+                    : report.publication?.status === "dry_run"
+                      ? "Dry run — no GitHub PR"
+                      : "GitHub PR unavailable"}
             </button>
+            {publicationError && (
+              <p role="alert" className="text-xs text-ink-soft">
+                {publicationError}
+              </p>
+            )}
             {!report.prUrl && report.publication?.reason && (
               <p className="text-xs text-ink-soft">{report.publication.reason}</p>
             )}

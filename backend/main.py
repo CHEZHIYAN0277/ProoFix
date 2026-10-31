@@ -1,4 +1,5 @@
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -37,9 +38,21 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # noqa: BLE001
         logger.warning("redis_connect_failed_at_startup", extra={"error": str(exc)})
         app.state.redis = None
+    async def cleanup_publications():
+        from backend.services.draft_publication import cleanup_expired_publications
+        while True:
+            try:
+                await asyncio.to_thread(cleanup_expired_publications)
+            except Exception:
+                logger.exception("publication_cleanup_failed")
+            await asyncio.sleep(60)
+
+    cleanup_task = asyncio.create_task(cleanup_publications())
     try:
         yield
     finally:
+        cleanup_task.cancel()
+        await asyncio.gather(cleanup_task, return_exceptions=True)
         if app.state.redis is not None:
             await app.state.redis.aclose()
 

@@ -105,7 +105,7 @@ def test_repo_display_name_from_path():
     [
         ("auto_mergeable", "merge", "Auto Merge"),
         ("diff_only", "draft", "Diff Only"),
-        ("draft", "draft", "Draft PR"),
+        ("draft", "draft", "Review required"),
     ],
 )
 def test_run_decision_maps_pr_types(pr_type, expected_decision, expected_label):

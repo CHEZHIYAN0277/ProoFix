@@ -441,20 +441,13 @@ def run_decision(state: RunStateModel) -> tuple[str, str]:
         return "blocked", label
     if state.issue_contract and not (state.patch_bundle or {}).get("patches") and state.pr_decision:
         return "draft", "No patch generated"
-    publication_status = (state.publication_result or {}).get("status")
-    if publication_status == "failed":
-        return "draft", "Publication failed"
-    if publication_status == "disabled":
-        return "draft", "Publication disabled"
-    if publication_status == "dry_run":
-        return "draft", "Dry run — no PR"
     decision = (state.pr_decision or {}).get("pr_type")
     if decision == "auto_mergeable":
         return "merge", "Auto Merge"
     if decision == "diff_only":
         return "draft", "Diff Only"
     if decision == "draft":
-        return "draft", "Draft PR"
+        return "draft", "Review required"
     return "draft", "Pending"
 
 

@@ -84,8 +84,8 @@ class PipelineRunner:
             # which is the point: the leak was worst on the paths nobody thinks
             # about. Deliberately after the state is saved and the lifecycle
             # event emitted, so cleanup can never delay or displace the run's
-            # own result. Nothing downstream reads the clone: patch bodies,
-            # context packages and proof bundles are all in Redis by now.
+            # own result. Prepared drafts are retained for the explicit user
+            # publication action; expired copies are swept by the app lifecycle.
             await self._discard_clone(run_id)
 
     async def _discard_clone(self, run_id: str) -> None:
@@ -97,6 +97,8 @@ class PipelineRunner:
         """
         try:
             latest = await self.store.load_state(run_id)
+            if latest and (latest.publication_result or {}).get("prepared_head_sha") and (latest.publication_result or {}).get("status") != "published":
+                return  # retained until user publishes or the publication deadline expires
             if latest and discard_clone(latest.repo_clone_path):
                 logger.info(
                     "clone_discarded",

@@ -33,7 +33,7 @@ async def test_publication_exception_keeps_validated_evidence_but_reports_unpubl
     assert "unpublished" in result.pr_decision["review_note"]
     assert "secret" not in result.publication_result["reason"]
     assert result.proof_bundle is not None
-    assert run_decision(result) == ("draft", "Publication failed")
+    assert run_decision(result) == ("draft", "Review required")
 
 
 @pytest.mark.asyncio

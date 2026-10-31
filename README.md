@@ -287,10 +287,19 @@ the verification workflow. Local repositories need a GitHub origin; publishing
 through a separate fork is not currently supported. HTTPS pushes use the token;
 SSH origins require working SSH credentials.
 
-Publication happens in A10. The report button opens the resulting PR, including
-draft PRs; it does not create or retry publication. A previous dry run remains
-unpublished after settings change—start a new run. Failed publication retains
-the repair evidence and reports the failing stage.
+A10 prepares the tested commits and report locally; it does not push or create
+GitHub PRs. Click **Create draft PR** to publish the prepared repair. The button
+shows **Creating draft PR…**, then **Open draft GitHub PR** after success.
+Publication always creates a draft, independently of the trust score or repair
+routing decision. Failed requests can be retried; the same branch and commits
+are reused, and an existing open PR is returned instead of duplicated.
+
+The prepared checkout is retained for the run-state lifetime (seven days by
+default), cleaned after successful publication, and expired copies are swept
+once per minute while the backend is running. The checkout must remain available
+on the backend filesystem: use a shared persistent temporary directory for
+multiple workers/hosts. If it expires or the host discards it, start a new run.
+Older runs without a prepared checkout cannot be published through this button.
 
 A8 uses mutmut 3.6+ in a fresh temporary copy, scopes mutation to all patched
 Python files, and preserves the validated checkout for publication. The copy

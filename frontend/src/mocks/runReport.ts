@@ -78,7 +78,9 @@ export interface RunReportModel {
   /** The published PR URL, or null when publishing did not complete. */
   prUrl: string | null;
   publication?: {
-    status: "published" | "failed" | "disabled" | "dry_run";
+    status: "ready" | "publishing" | "published" | "failed" | "disabled" | "dry_run";
+    prepared_head_sha?: string | null;
+    draft?: boolean | null;
     tested_patch_sha?: string | null;
     published_head_sha?: string | null;
     proof_artifact_hash?: string | null;

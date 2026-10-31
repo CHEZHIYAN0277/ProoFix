@@ -140,11 +140,12 @@ class GitHubPRService:
         what_section: str = "",
         review_section: str = "",
         expected_source_hashes: dict | None = None,
+        prepare_only: bool = False,
     ) -> tuple[PublicationResult, VerificationBundle]:
         """Publish a tested-code commit followed by a separate proof-only commit."""
-        if self.settings.github_dry_run:
+        if self.settings.github_dry_run and not prepare_only:
             return PublicationResult(status="dry_run", reason="GitHub publication is disabled by GITHUB_DRY_RUN=true. Enable live publication and start a new run to create a PR."), bundle
-        if not self.settings.github_token:
+        if not self.settings.github_token and not prepare_only:
             return PublicationResult(status="disabled", reason="GitHub publication is not configured"), bundle
         if not patch_files:
             return PublicationResult(status="disabled", reason="No repair files to publish"), bundle
@@ -222,6 +223,14 @@ class GitHubPRService:
             if proof_artifact_hash(final_bundle) != artifact_hash:
                 raise ValueError("Proof snapshot changed during publication")
 
+            if prepare_only:
+                return PublicationResult(
+                    status="ready", tested_patch_sha=tested_sha,
+                    prepared_head_sha=candidate_head_sha, proof_artifact_hash=artifact_hash,
+                    repository=repository,
+                    draft=True, reason="Ready to publish. Create a draft PR when you have reviewed the evidence.",
+                ), final_bundle
+
             stage = "push"
             origin = repo.remote(name="origin")
             with self._git_auth(repo):
@@ -279,6 +288,60 @@ class GitHubPRService:
         if any(word in diagnostic for word in ("non-fast-forward", "fetch first")):
             return "The remote branch has conflicting history. Retry publication on a fresh repair branch."
         return "The push failed, but its cause could not be classified. Inspect backend Git diagnostics; permissions are not confirmed as the cause."
+
+    def publish_prepared_draft(
+        self, repo_path: str, branch: str, bundle: VerificationBundle,
+        prepared: PublicationResult, title: str, why: str, what: str, review: str,
+    ) -> PublicationResult:
+        """Retry the exact prepared commits; never regenerate a patch or force-push."""
+        identity = dict(
+            repository=prepared.repository,
+            prepared_head_sha=prepared.prepared_head_sha,
+            tested_patch_sha=prepared.tested_patch_sha,
+            proof_artifact_hash=prepared.proof_artifact_hash, draft=True,
+        )
+        if self.settings.github_dry_run:
+            return PublicationResult(status="dry_run", reason="Live publication is disabled. Set GITHUB_DRY_RUN=false and restart the backend, then retry.", **identity)
+        if not self.settings.github_token:
+            return PublicationResult(status="disabled", reason="Configure a GitHub token with repository and pull-request write access, then retry.", **identity)
+        stage = "verify_prepared_checkout"
+        try:
+            from git import Repo
+            repo = Repo(repo_path)
+            head = prepared.prepared_head_sha
+            tested = prepared.tested_patch_sha
+            if not head or not tested or repo.head.commit.hexsha != head or repo.is_dirty():
+                raise ValueError("Prepared checkout changed")
+            if repo.active_branch.name != branch or repo.head.commit.parents[0].hexsha != tested:
+                raise ValueError("Prepared branch identity changed")
+            expected = serialize_verification_bundle(bundle).encode("utf-8")
+            if (repo.head.commit.tree / proof_bundle_relative_path(bundle)).data_stream.read() != expected:
+                raise ValueError("Prepared proof differs from saved evidence")
+            if proof_artifact_hash(bundle) != prepared.proof_artifact_hash:
+                raise ValueError("Proof hash changed")
+            if any(step.patch_commit != tested for step in bundle.steps):
+                raise ValueError("Proof targets a different patch")
+            repository = self._publication_target(repo)
+            if repository != prepared.repository:
+                raise ValueError("Publication destination changed after preparation")
+            stage = "push"
+            with self._git_auth(repo):
+                repo.remote("origin").push(refspec=f"{branch}:{branch}", kill_after_timeout=90).raise_if_error()
+                self._verify_remote_branch(repo, branch, tested, head)
+            stage = "create_pr"
+            body = self.format_pr_body_with_proof(
+                bundle, why, what, review, published_head_sha=head,
+                artifact_hash=prepared.proof_artifact_hash,
+            )
+            url = self.create_pr(title=title, body=body, branch=branch, draft=True, repository=repository)
+            if not url:
+                raise ValueError("GitHub returned no PR URL")
+            return PublicationResult(status="published", pr_url=url, published_head_sha=head, **identity)
+        except Exception as exc:
+            return PublicationResult(status="failed", reason=(
+                f"Draft PR {stage} failed ({type(exc).__name__}). "
+                "Check repository access and workflow permissions, then retry."
+            ), **identity)
 
     @contextmanager
     def _git_auth(self, repo):

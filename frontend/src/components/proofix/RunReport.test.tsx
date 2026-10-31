@@ -10,7 +10,12 @@
  * - **B-F05** — a blocked run's decision badge used to borrow the draft tone.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { apiFetch } from "@/lib/api";
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  apiFetch: vi.fn(),
+}));
 import { RunReport } from "./RunReport";
 import { EMPTY_RUN_REPORT } from "./emptyModels";
 
@@ -155,19 +160,42 @@ describe("RunReport decision badge", () => {
 describe("RunReport GitHub action", () => {
   it("allows opening a published draft PR", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "draft",
-      prUrl: "https://github.com/acme/example/pull/2" }} />);
+    render(
+      <RunReport
+        done
+        report={{
+          ...EMPTY_RUN_REPORT,
+          decision: "draft",
+          prUrl: "https://github.com/acme/example/pull/2",
+        }}
+      />,
+    );
     const button = screen.getByRole("button", { name: "Open draft GitHub PR" });
     expect(button).toHaveProperty("disabled", false);
     button.click();
-    expect(open).toHaveBeenCalledWith("https://github.com/acme/example/pull/2", "_blank", "noopener,noreferrer");
+    expect(open).toHaveBeenCalledWith(
+      "https://github.com/acme/example/pull/2",
+      "_blank",
+      "noopener,noreferrer",
+    );
     open.mockRestore();
   });
 
   it("explains that a dry run did not create a PR", () => {
-    render(<RunReport done report={{ ...EMPTY_RUN_REPORT, decision: "draft",
-      publication: { status: "dry_run", reason: "Live publication is disabled" } }} />);
-    expect(screen.getByRole("button", { name: "Dry run — no GitHub PR" })).toHaveProperty("disabled", true);
+    render(
+      <RunReport
+        done
+        report={{
+          ...EMPTY_RUN_REPORT,
+          decision: "draft",
+          publication: { status: "dry_run", reason: "Live publication is disabled" },
+        }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Dry run — no GitHub PR" })).toHaveProperty(
+      "disabled",
+      true,
+    );
     expect(screen.getByText("Live publication is disabled")).toBeTruthy();
   });
   it("labels a failed publication as unpublished while retaining the proof hash", () => {
@@ -402,5 +430,63 @@ describe("RunReport export and download functionality", () => {
     expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:http://localhost/test-blob");
 
     clickSpy.mockRestore();
+  });
+});
+
+describe("User-triggered draft publication", () => {
+  const ready = {
+    ...EMPTY_RUN_REPORT,
+    runId: "click-run",
+    decision: "draft" as const,
+    publication: { status: "ready" as const, prepared_head_sha: "prepared", draft: true },
+  };
+  it("creates only on click, prevents duplicate clicks, then opens GitHub", async () => {
+    vi.mocked(apiFetch).mockReset();
+    const published = {
+      ...ready,
+      prUrl: "https://github.com/team/repo/pull/1",
+      publication: { ...ready.publication, status: "published" as const },
+    };
+    let finish!: (value: typeof published) => void;
+    vi.mocked(apiFetch).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    render(<RunReport done report={ready} />);
+    expect(apiFetch).not.toHaveBeenCalled();
+    act(() => {
+      screen.getByRole("button", { name: "Create draft PR" }).click();
+    });
+    const busy = screen.getByRole("button", { name: "Creating draft PR…" });
+    expect(busy).toHaveProperty("disabled", true);
+    busy.click();
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(apiFetch).toHaveBeenCalledWith("/api/runs/click-run/draft-pr", { method: "POST" });
+    await act(async () => {
+      finish(published);
+    });
+    expect(open).not.toHaveBeenCalled();
+    screen.getByRole("button", { name: "Open draft GitHub PR" }).click();
+    expect(open).toHaveBeenCalledWith(published.prUrl, "_blank", "noopener,noreferrer");
+    open.mockRestore();
+  });
+
+  it("shows a publication error and permits retry", async () => {
+    vi.mocked(apiFetch).mockReset();
+    vi.mocked(apiFetch).mockResolvedValueOnce({
+      ...ready,
+      publication: { ...ready.publication, status: "failed", reason: "Repository access denied" },
+    });
+    render(<RunReport done report={ready} />);
+    await act(async () => {
+      screen.getByRole("button", { name: "Create draft PR" }).click();
+    });
+    expect(screen.getByText("Repository access denied")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry draft PR" })).toHaveProperty(
+      "disabled",
+      false,
+    );
   });
 });

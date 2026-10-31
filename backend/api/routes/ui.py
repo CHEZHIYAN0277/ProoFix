@@ -709,9 +709,24 @@ async def get_run_report(
     run_id: str,
     store: Annotated[RedisStore, Depends(get_store)],
 ) -> dict:
+    from backend.services.draft_publication import refresh_publication_status
+
     state = await _load_run(store, run_id)
+    state = await refresh_publication_status(store, state)
     events = await _load_events(store, run_id)
     return build_run_report(state, events)
+
+
+@router.post("/runs/{run_id}/draft-pr")
+async def create_draft_pr(
+    run_id: str,
+    store: Annotated[RedisStore, Depends(get_store)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+) -> dict:
+    from backend.services.draft_publication import publish_draft
+
+    state = await publish_draft(store, settings, run_id)
+    return build_run_report(state, await _load_events(store, run_id))
 
 
 @router.get("/runs/{run_id}/events")

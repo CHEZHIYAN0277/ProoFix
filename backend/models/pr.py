@@ -46,7 +46,10 @@ class PRRoutingDecision(BaseModel):
 
 
 class PublicationResult(BaseModel):
-    status: Literal["published", "failed", "disabled", "dry_run"]
+    status: Literal["ready", "publishing", "published", "failed", "disabled", "dry_run"]
+    prepared_head_sha: str | None = None
+    repository: str | None = None
+    draft: bool | None = None
     tested_patch_sha: str | None = None
     published_head_sha: str | None = None
     proof_artifact_hash: str | None = None
